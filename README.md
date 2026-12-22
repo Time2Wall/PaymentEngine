@@ -109,7 +109,7 @@ cargo run --release -p server -- 127.0.0.1:7878 payments.db > accounts.csv
 | 5,000 | 1,000,000 | 10.1 s | 48 ms | 103 ms |
 | 10,000 | 500,000 | 5.2 s | 90 ms | 202 ms |
 
-Each sender waited for an answer before sending its next row. All totals were exact, and memory stayed below 80 MB. This was one run each, with the senders on the same 4-core machine. The times depend on how fast its disk confirms a write, here about 0.2 ms. [crates/server](crates/server/README.md) describes the protocol, the limits and how to repeat the measurement.
+Each sender waited for an answer before sending its next row. All totals were exact, and memory stayed below 80 MB. This was one run each, with the senders on the same 4-core machine. The times depend on how fast its disk confirms a write; a small write and sync took about 0.1 ms on this one. [crates/server](crates/server/README.md) describes the protocol, the limits and how to repeat the measurement.
 
 ## Use of AI
 
