@@ -1,0 +1,15 @@
+[package]
+name = "engine"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Exact decimal arithmetic: binary floats cannot represent most cent values.
+rust_decimal = { version = "1.43", default-features = false, features = ["std"] }
+# Error messages next to the variants they describe.
+thiserror = "2.0"
+
+[lints]
+workspace = true

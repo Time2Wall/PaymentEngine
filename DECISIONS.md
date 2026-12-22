@@ -1,0 +1,33 @@
+# Business decisions
+
+Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why.
+
+## 1. Only deposits can be disputed
+
+A dispute moves money from available to held. That works for money that came in. A withdrawal has already left the account, so there is nothing to hold.
+
+**Trade-off:** a client cannot contest a withdrawal here. In return there is one set of dispute rules, and withdrawals do not have to be kept in memory. It also means a repeated withdrawal id is not noticed: the engine relies on transaction ids being unique.
+
+## 2. A dispute holds the full amount, even if the money is gone
+
+If the client has already withdrawn the deposit, available goes below zero. The negative balance is what the client owes.
+
+**Trade-off:** balances can be negative. Ignoring the dispute instead would reward anyone who withdraws quickly enough, which is the fraud that disputes exist to catch.
+
+## 3. A locked account takes no new money movements, but open matters can finish
+
+After a chargeback the account rejects deposits and withdrawals. Disputes, resolves and chargebacks on its earlier deposits still apply.
+
+**Trade-off:** a locked account's balances can still change. Freezing everything would leave open disputes without an outcome.
+
+## 4. A resolved deposit can be disputed again, a charged-back one cannot
+
+A resolve returns the deposit to its normal state, so a new dispute is valid. A chargeback is final, because the money has been returned.
+
+**Trade-off:** the number of disputes on one deposit is not limited.
+
+## 5. The client must match
+
+A dispute, resolve or chargeback that names a client other than the owner of the transaction is ignored and counted as rejected.
+
+**Trade-off:** a partner's typing mistake is not corrected for them. Guessing the owner would let a record for one client freeze another client's money.
