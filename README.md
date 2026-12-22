@@ -21,6 +21,8 @@ cargo run -- tests/fixtures/disputes.csv
 | `src/output.rs` | Prints the accounts, ordered by client, with four decimal places. |
 | `src/report.rs`, `src/error.rs` | Count skipped rows by reason, and define the error codes. |
 
+`docs/architecture.html` is an interactive diagram of these parts. Download it and open it in a browser.
+
 ## Assumptions
 
 Five business rules could reasonably have gone another way. [DECISIONS.md](DECISIONS.md) gives the reason and the trade-off for each. In short: only deposits can be disputed, a dispute may push available funds below zero, a locked account refuses deposits and withdrawals but still settles its disputes, a resolved deposit can be disputed again, and the client on a dispute must own the deposit.
