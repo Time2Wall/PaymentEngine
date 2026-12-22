@@ -435,8 +435,11 @@ async fn a_row_that_cannot_be_stored_is_never_confirmed() {
     let database = folder.path().join("test.db");
     let server = Server::start_with(database.clone(), Limits::default(), ()).await;
     server.stop().await;
-    let refuse_client_2 = "CREATE TRIGGER full BEFORE INSERT ON applied WHEN new.client = 2
-        BEGIN SELECT raise(ABORT, 'full'); END";
+    // A deferred key is checked by the commit, the last moment saving can fail.
+    let refuse_client_2 = "CREATE TABLE empty (id INTEGER PRIMARY KEY);
+        CREATE TABLE broken (id REFERENCES empty DEFERRABLE INITIALLY DEFERRED);
+        CREATE TRIGGER full AFTER INSERT ON applied WHEN new.client = 2
+        BEGIN INSERT INTO broken VALUES (1); END";
     let connection = rusqlite::Connection::open(&database).unwrap();
     connection.execute_batch(refuse_client_2).unwrap();
     drop(connection);
@@ -451,7 +454,7 @@ async fn a_row_that_cannot_be_stored_is_never_confirmed() {
     // The server stops by itself, without accounts that are not on disk.
     let outcome = timeout(PATIENCE, server.task).await.unwrap().unwrap();
     let error = outcome.err().unwrap().to_string();
-    assert_eq!(error, "Error code 1811: constraint failed");
+    assert_eq!(error, "Error code 787: constraint failed");
 }
 
 #[tokio::test]
