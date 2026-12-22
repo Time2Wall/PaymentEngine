@@ -1,5 +1,6 @@
 [workspace]
-members = ["crates/engine"]
+members = ["crates/*"]
+# The simulator is optional, so plain `cargo build` and `cargo run` leave it out.
 default-members = [".", "crates/engine"]
 
 [workspace.package]

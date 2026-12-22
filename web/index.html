@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payments simulator</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Sora:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Payments simulator</h1>
+    <p>Send transactions to the engine one at a time and see what it does with the money.</p>
+  </header>
+
+  <nav id="scenarios" aria-label="Examples"></nav>
+
+  <section class="rows" aria-labelledby="rows-title">
+    <div class="bar">
+      <h2 id="rows-title">Transactions</h2>
+      <button id="reset" class="quiet">Start over</button>
+      <button id="run" class="quiet">Run all</button>
+      <button id="step">Step</button>
+    </div>
+    <table>
+      <thead><tr><th>Type</th><th class="number">Client</th><th class="number">Tx</th><th class="number">Amount</th><th>Result</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <form id="add" method="dialog">
+      <select name="kind" aria-label="Type">
+        <option>deposit</option><option>withdrawal</option><option>dispute</option><option>resolve</option><option>chargeback</option>
+      </select>
+      <input name="client" aria-label="Client" placeholder="client" required>
+      <input name="tx" aria-label="Transaction id" placeholder="tx" required>
+      <input name="amount" aria-label="Amount" placeholder="amount">
+      <button class="quiet">Add</button>
+    </form>
+  </section>
+
+  <section class="result" aria-labelledby="result-title">
+    <h2 id="result-title">What just happened</h2>
+    <p id="message" aria-live="polite">Loading the engine. If this text stays, build it first, as README.md describes.</p>
+    <h2>Accounts</h2>
+    <div id="accounts"></div>
+    <p class="legend"><span class="available">Available</span><span class="held">Held</span><span class="owed">Owed</span></p>
+  </section>
+</main>
+</body>
+</html>

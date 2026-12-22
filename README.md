@@ -23,6 +23,8 @@ cargo run -- tests/fixtures/disputes.csv
 
 `docs/architecture.html` is an interactive diagram of these parts. Download it and open it in a browser.
 
+An optional [simulator page](web/README.md) runs the same engine in a browser. It is not part of the default build.
+
 ## Assumptions
 
 Five business rules could reasonably have gone another way. [DECISIONS.md](DECISIONS.md) gives the reason and the trade-off for each. In short: only deposits can be disputed, a dispute may push available funds below zero, a locked account refuses deposits and withdrawals but still settles its disputes, a resolved deposit can be disputed again, and the client on a dispute must own the deposit.

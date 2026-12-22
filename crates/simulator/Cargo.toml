@@ -1,0 +1,18 @@
+[package]
+name = "simulator"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+engine = { path = "../engine" }
+# Lets the page in `web` call the engine. Its command-line tool must have the same
+# version, so the version is exact.
+wasm-bindgen = "=0.2.130"
+
+[lints]
+workspace = true

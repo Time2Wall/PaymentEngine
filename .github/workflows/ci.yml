@@ -13,5 +13,5 @@ jobs:
       # Installs the version and components pinned in rust-toolchain.toml.
       - run: rustup toolchain install
       - run: cargo fmt --all --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
