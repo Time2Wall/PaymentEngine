@@ -93,3 +93,70 @@ pub fn write_accounts(
     // Dropping the buffer would hide a failed write.
     output.flush()
 }
+
+#[cfg(test)]
+mod tests {
+    use engine::Engine;
+
+    use super::*;
+
+    fn outcome(line: &str) -> &'static str {
+        parse_row(line.split(',')).map_or_else(RowError::code, |_| "ok")
+    }
+
+    #[test]
+    fn every_type_is_read_with_or_without_an_amount_column() {
+        for line in [
+            "deposit,1,2,3.5",
+            "withdrawal,65535,4294967295,0.0001",
+            " deposit , 1 ,\t2 , 3 ",
+            "deposit,1,2,3,",
+            "dispute,1,2",
+            "resolve,1,2,",
+            "chargeback,1,2,ignored",
+        ] {
+            assert_eq!(outcome(line), "ok", "{line}");
+        }
+    }
+
+    #[test]
+    fn broken_rows_are_refused_with_the_right_code() {
+        for (line, code) in [
+            ("", "R001"),
+            ("Deposit,1,2,3", "R001"),
+            ("transfer,1,2,3", "R001"),
+            ("deposit,65536,2,3", "R001"),
+            ("deposit,-1,2,3", "R001"),
+            ("deposit,1,4294967296,3", "R001"),
+            ("deposit,1,2.0,3", "R001"),
+            ("deposit,1,,3", "R001"),
+            ("deposit,1,2,1,000.00", "R001"),
+            ("deposit,1,2", "R002"),
+            ("withdrawal,1,2,", "R002"),
+            ("deposit,1,2,-3", "R002"),
+            ("deposit,1,2,0.00001", "R002"),
+        ] {
+            assert_eq!(outcome(line), code, "{line}");
+        }
+    }
+
+    #[test]
+    fn accounts_are_written_with_four_decimal_places() {
+        let mut engine = Engine::default();
+        for line in ["deposit,2,1,1.5", "deposit,1,2,7", "dispute,1,2"] {
+            engine.apply(parse_row(line.split(',')).unwrap()).unwrap();
+        }
+        let mut csv = Vec::new();
+        write_accounts(&mut csv, engine.accounts()).unwrap();
+        assert_eq!(
+            String::from_utf8(csv).unwrap(),
+            "client,available,held,total,locked\n1,0.0000,7.0000,7.0000,false\n2,1.5000,0.0000,1.5000,false\n"
+        );
+    }
+
+    #[test]
+    fn a_failed_write_is_reported() {
+        let full: &mut [u8] = &mut [0; 10];
+        assert!(write_accounts(full, []).is_err());
+    }
+}

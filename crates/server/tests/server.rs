@@ -6,6 +6,7 @@
 )]
 
 use std::{
+    ffi::OsStr,
     fmt::Write,
     fs,
     io::{BufRead, BufReader, Read},
@@ -15,6 +16,7 @@ use std::{
     time::Duration,
 };
 
+use engine::Engine;
 use server::{DatabaseError, Limits, Outcome};
 use tempfile::TempDir;
 use tokio::{
@@ -185,6 +187,61 @@ async fn many_senders_share_the_accounts_without_losing_a_cent() {
         writeln!(expected, "{client},50.0000,0.0000,50.0000,false").unwrap();
     }
     assert_eq!(server.stop().await, (expected, u64::from(SENDERS), 0));
+}
+
+#[tokio::test]
+async fn mixed_transactions_give_the_same_accounts_as_one_engine() {
+    const CLIENTS: u32 = 60;
+
+    let server = Server::start(Limits::default()).await;
+    let mut engine = Engine::default();
+    let mut inputs = Vec::new();
+    let mut random = 1_u32;
+    for client in 1..=CLIENTS {
+        let mut input = HEADER.to_owned();
+        for row in 0..200 {
+            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let (kind, pick) = (random >> 28, (random >> 8) % 1_000);
+            let tx = client * 1_000 + row;
+            // Dispute steps name one of the last few rows, which may fit or not.
+            let earlier = tx - pick % (row.min(5) + 1);
+            let line = match kind {
+                0..=5 => format!("deposit,{client},{tx},{pick}.25"),
+                6..=7 => format!("withdrawal,{client},{tx},{pick}.5"),
+                8..=11 => format!("dispute,{client},{earlier},"),
+                12..=13 => format!("resolve,{client},{earlier},"),
+                _ if pick < 700 => format!("chargeback,{client},{earlier},"),
+                _ => format!("deposit,{client},{tx},-1"),
+            };
+            if let Ok(transaction) = wire::parse_row(line.split(',')) {
+                engine.apply(transaction).ok();
+            }
+            writeln!(input, "{line}").unwrap();
+        }
+        inputs.push(input);
+    }
+
+    let mut senders = JoinSet::new();
+    for input in inputs {
+        let mut stream = server.connect().await;
+        senders.spawn(async move {
+            stream.write_all(input.as_bytes()).await.unwrap();
+            stream.shutdown().await.unwrap();
+            read_to_end(&mut stream).await.lines().count()
+        });
+    }
+    assert!(
+        senders
+            .join_all()
+            .await
+            .iter()
+            .all(|answers| *answers == 200)
+    );
+    let mut expected = Vec::new();
+    wire::write_accounts(&mut expected, engine.accounts()).unwrap();
+    let expected = String::from_utf8(expected).unwrap();
+    assert!(expected.contains(",true\n") && expected.contains(",false\n"));
+    assert_eq!(server.stop().await.0, expected);
 }
 
 #[tokio::test]
@@ -417,6 +474,8 @@ async fn a_database_in_use_or_of_another_kind_is_refused() {
     assert!(matches!(outcome, Err(DatabaseError::Foreign)));
 }
 
+const PROGRAM: &str = env!("CARGO_BIN_EXE_payments-server");
+
 /// The program itself, in a process of its own.
 #[cfg(unix)]
 struct Program {
@@ -428,7 +487,11 @@ struct Program {
 #[cfg(unix)]
 impl Program {
     fn start(database: &Path) -> Self {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_payments-server"))
+        Self::spawn(&mut Command::new(PROGRAM), database)
+    }
+
+    fn spawn(command: &mut Command, database: &Path) -> Self {
+        let mut process = command
             .arg("127.0.0.1:0")
             .arg(database)
             .stdout(Stdio::piped())
@@ -523,4 +586,91 @@ fn a_crash_loses_nothing_that_was_confirmed() {
         });
         assert!(stored.unwrap_or(0) >= confirmed, "client {client}");
     }
+}
+
+#[test]
+fn a_failed_start_says_why() {
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let taken = taken.local_addr().unwrap().to_string();
+    let missing = folder.path().join("missing/test.db");
+    let run = |arguments: &[&OsStr]| {
+        let output = Command::new(PROGRAM).args(arguments).output().unwrap();
+        assert_eq!(output.stdout, b"");
+        let errors = String::from_utf8(output.stderr).unwrap();
+        let last = errors.lines().last().unwrap().to_owned();
+        (last, output.status.code().unwrap())
+    };
+
+    let (error, status) = run(&["secret".as_ref()]);
+    assert!(
+        error.starts_with("E001: ") && !error.contains("secret"),
+        "{error}"
+    );
+    assert_eq!(status, 2);
+    let (error, status) = run(&["127.0.0.1:0".as_ref(), database.as_ref(), "more".as_ref()]);
+    assert!(error.starts_with("E001: "), "{error}");
+    assert_eq!(status, 2);
+    let (error, status) = run(&[taken.as_ref(), database.as_ref()]);
+    assert!(error.starts_with("E006: "), "{error}");
+    assert_eq!(status, 1);
+    let (error, status) = run(&["127.0.0.1:0".as_ref(), missing.as_ref()]);
+    assert!(
+        error.starts_with("E008: ") && !error.contains("missing"),
+        "{error}"
+    );
+    assert_eq!(status, 1);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn accounts_that_cannot_be_printed_are_e004_and_stay_in_the_database() {
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    // Every write to this device fails, as on a full disk.
+    let mut shell = Command::new("sh");
+    shell.args(["-c", "exec \"$0\" \"$@\" >/dev/full", PROGRAM]);
+    let mut program = Program::spawn(&mut shell, &database);
+    program.exchange(&format!("{HEADER}deposit,1,1,5\n"));
+    let id = program.process.id().to_string();
+    assert!(Command::new("kill").arg(id).status().unwrap().success());
+    assert_eq!(program.process.wait().unwrap().code(), Some(1));
+    let mut errors = String::new();
+    program.errors.read_to_string(&mut errors).unwrap();
+    assert!(
+        errors.lines().last().unwrap().starts_with("E004: "),
+        "{errors}"
+    );
+
+    let (output, _) = Program::start(&database).stop();
+    assert_eq!(output, accounts("1,5.0000,0.0000,5.0000,false\n"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn too_few_open_files_make_senders_wait_and_are_reported_once() {
+    let folder = TempDir::new().unwrap();
+    let mut shell = Command::new("sh");
+    shell.args(["-c", "ulimit -n 30; exec \"$0\" \"$@\"", PROGRAM]);
+    let program = Program::spawn(&mut shell, &folder.path().join("test.db"));
+
+    let mut streams = Vec::new();
+    for tx in 0..60 {
+        let mut stream = std::net::TcpStream::connect(&program.address).unwrap();
+        let input = format!("{HEADER}deposit,1,{tx},1\n");
+        std::io::Write::write_all(&mut stream, input.as_bytes()).unwrap();
+        streams.push(stream);
+    }
+    // Leave time to run out of files before the first senders finish.
+    std::thread::sleep(Duration::from_millis(300));
+    for mut stream in streams {
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        assert_eq!(answer, "1,ok\n");
+    }
+    let (output, errors) = program.stop();
+    assert_eq!(output, accounts("1,60.0000,0.0000,60.0000,false\n"));
+    assert_eq!(errors.matches("E007: ").count(), 1, "{errors}");
 }

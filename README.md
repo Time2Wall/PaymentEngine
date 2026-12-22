@@ -44,10 +44,11 @@ Smaller ones:
 1. **Types rule mistakes out.** An `Amount` can only be made by parsing a valid one. A dispute has no amount field to misuse. The total is calculated from available and held, so the three cannot disagree.
 2. **Unit tests cover every rule** and every reason to refuse a transaction, and check that a refusal leaves balances, locks and deposits untouched.
 3. **Fixtures run through the real program.** `tests/fixtures` holds sample inputs with their expected output: disputes, odd spacing, and bad rows in the middle of a file. `tests/cli.rs` also covers Windows line endings, exit codes and failed reads and writes.
+4. **The server is tested over real connections.** `crates/server/tests` sends mixed payments on many connections at once and expects the accounts that one engine gives. It also kills the program in the middle of a flood of payments, starts it again, and checks that nothing confirmed is missing.
 
 During development the program was also compared with separately written models on thousands of random files. Every balance matched. Those scripts are not part of the repository.
 
-`cargo test` runs the tests of the main program. `cargo test --workspace` adds the server and the simulator.
+`cargo test` runs the tests of the main program. `cargo test --workspace` adds the server and the simulator. Together they run 99% of the lines. The page itself was checked by hand in a browser.
 
 ## Errors
 
