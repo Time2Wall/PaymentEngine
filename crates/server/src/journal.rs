@@ -137,3 +137,29 @@ impl Journal {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_barrier_never_opens_when_its_commit_fails() {
+        let journal = Journal(Connection::open_in_memory().unwrap());
+        // A deferred key is checked by the commit, the last moment saving can fail.
+        let refuse = "CREATE TABLE applied (type, client, tx, amount);
+            CREATE TABLE empty (id INTEGER PRIMARY KEY);
+            CREATE TABLE broken (id REFERENCES empty DEFERRABLE INITIALLY DEFERRED);
+            CREATE TRIGGER full AFTER INSERT ON applied
+            BEGIN INSERT INTO broken VALUES (1); END";
+        journal.0.execute_batch(refuse).unwrap();
+        let (sender, entries) = mpsc::unbounded_channel();
+        let (done, mut saved) = oneshot::channel();
+        sender.send(Entry::Applied("deposit,1,1,1".into())).ok();
+        sender.send(Entry::Barrier(done)).ok();
+        drop(sender);
+
+        let error = journal.write(entries).unwrap_err().to_string();
+        assert_eq!(error, "Error code 787: constraint failed");
+        assert!(saved.try_recv().is_err());
+    }
+}
