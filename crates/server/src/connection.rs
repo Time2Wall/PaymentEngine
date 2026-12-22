@@ -1,0 +1,111 @@
+//! One sender: reads rows, applies them and answers each one.
+
+use std::{io, str};
+
+use tokio::{
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+    net::{TcpStream, tcp::WriteHalf},
+    sync::watch,
+    time::timeout,
+};
+use wire::RowError;
+
+use crate::{Limits, ledger::Ledger};
+
+/// Serves one sender until it finishes, breaks the protocol or is told to stop.
+///
+/// Every row is answered in order with its number and `ok` or a code, so the
+/// sender knows how far it got.
+pub async fn serve(
+    mut stream: TcpStream,
+    ledger: &Ledger,
+    limits: &Limits,
+    mut stop: watch::Receiver<bool>,
+) -> io::Result<()> {
+    // Answers are small. Without this, the system holds some back to send more at once.
+    stream.set_nodelay(true)?;
+    let (input, mut output) = stream.split();
+    let mut input = BufReader::new(input);
+    let mut line = Vec::new();
+    let mut replies = Vec::new();
+    let mut header_seen = false;
+    let mut refused = None;
+    let mut record: u64 = 0;
+
+    loop {
+        // Answer in batches, but never make the sender wait for an answer.
+        if !input.buffer().contains(&b'\n') {
+            send(&mut output, &mut replies, limits).await?;
+        }
+
+        line.clear();
+        // One more than allowed, to tell a line that fits from one that does not.
+        let mut limited = (&mut input).take(limits.line_length.saturating_add(1));
+        tokio::select! {
+            biased;
+            _ = stop.wait_for(|stop| *stop) => break,
+            // The limit is for the whole line, so sending it byte by byte does not
+            // extend it.
+            read = timeout(limits.idle, limited.read_until(b'\n', &mut line)) => read??,
+        };
+
+        let complete = line.ends_with(b"\n");
+        if !complete && limited.limit() == 0 {
+            refused = Some("E005");
+            break;
+        }
+        if line.trim_ascii().is_empty() {
+            if complete {
+                continue;
+            }
+            break;
+        }
+
+        // A line that is not UTF-8 becomes one that is not a transaction.
+        let text = str::from_utf8(&line).unwrap_or_default();
+        let fields = text.split(',');
+        if !header_seen {
+            if !fields.map(str::trim).eq(wire::HEADER) {
+                refused = Some("E003");
+                break;
+            }
+            header_seen = true;
+            continue;
+        }
+
+        record = record.saturating_add(1);
+        // The connection may have broken in the middle of an amount, so a last
+        // line without its end is never applied.
+        let outcome = if complete {
+            wire::parse_row(fields).and_then(|transaction| Ok(ledger.apply(transaction)?))
+        } else {
+            Err(RowError::Unreadable)
+        };
+        let answer = outcome.map_or_else(RowError::code, |()| "ok");
+        replies.extend_from_slice(format!("{record},{answer}\n").as_bytes());
+    }
+
+    if let Some(code) = refused {
+        replies.extend_from_slice(format!("{code}\n").as_bytes());
+    }
+    send(&mut output, &mut replies, limits).await?;
+    output.shutdown().await?;
+    // Closing with unread input would reset the connection, and the sender could
+    // lose answers that are still on their way. Read on for a moment instead.
+    let mut ignored = tokio::io::sink();
+    let rest = tokio::io::copy(&mut input, &mut ignored);
+    timeout(limits.linger, rest).await.ok();
+
+    refused.map_or(Ok(()), |_| Err(io::ErrorKind::InvalidData.into()))
+}
+
+/// Sends the waiting replies. A sender that does not read them is given up on.
+async fn send(
+    output: &mut WriteHalf<'_>,
+    replies: &mut Vec<u8>,
+    limits: &Limits,
+) -> io::Result<()> {
+    timeout(limits.idle, output.write_all(replies)).await??;
+    replies.clear();
+    Ok(())
+}

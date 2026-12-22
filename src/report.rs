@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, fmt};
 
-use crate::error::RowError;
+use wire::RowError;
 
 /// How often each reason occurred, and where to look first.
 #[derive(Default)]

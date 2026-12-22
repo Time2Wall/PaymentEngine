@@ -2,12 +2,11 @@
 
 use std::io::Read;
 
-use csv::{ErrorKind, ReaderBuilder, StringRecord, Trim};
-use engine::{Amount, ClientId, Transaction, TxId};
+use csv::{ErrorKind, ReaderBuilder, Trim};
+use engine::Transaction;
+use wire::RowError;
 
-use crate::error::{FatalError, RowError};
-
-const HEADER: [&str; 4] = ["type", "client", "tx", "amount"];
+use crate::error::FatalError;
 
 /// Streams the transactions in `input`.
 ///
@@ -16,7 +15,7 @@ pub fn transactions(
     input: impl Read,
 ) -> Result<impl Iterator<Item = Result<Result<Transaction, RowError>, FatalError>>, FatalError> {
     let mut reader = ReaderBuilder::new()
-        .trim(Trim::All)
+        .trim(Trim::Headers)
         // Disputes may leave out the last comma.
         .flexible(true)
         // No field needs quotes. With them on, one stray quote would swallow the
@@ -25,7 +24,7 @@ pub fn transactions(
         .from_reader(input);
 
     let header_matches = match reader.headers() {
-        Ok(header) => header == HEADER.as_slice(),
+        Ok(header) => header == wire::HEADER.as_slice(),
         Err(error) => match error.into_kind() {
             ErrorKind::Io(error) => return Err(FatalError::Input(error.kind())),
             _ => false,
@@ -36,45 +35,13 @@ pub fn transactions(
     }
 
     Ok(reader.into_records().map(|record| match record {
-        Ok(record) => Ok(parse(&record)),
+        Ok(record) => Ok(wire::parse_row(&record)),
         Err(error) => match error.into_kind() {
             ErrorKind::Io(error) => Err(FatalError::Input(error.kind())),
             // The only other failure left is a row that is not UTF-8.
             _ => Ok(Err(RowError::Unreadable)),
         },
     }))
-}
-
-fn parse(record: &StringRecord) -> Result<Transaction, RowError> {
-    // An extra value may be half of an amount, as in `1,000.00`.
-    if record
-        .iter()
-        .skip(HEADER.len())
-        .any(|extra| !extra.is_empty())
-    {
-        return Err(RowError::Unreadable);
-    }
-    let field = |index| record.get(index).unwrap_or_default();
-    let client = ClientId(field(1).parse().map_err(|_| RowError::Unreadable)?);
-    let tx = TxId(field(2).parse().map_err(|_| RowError::Unreadable)?);
-    let amount = || field(3).parse::<Amount>();
-
-    Ok(match field(0) {
-        "deposit" => Transaction::Deposit {
-            client,
-            tx,
-            amount: amount()?,
-        },
-        "withdrawal" => Transaction::Withdrawal {
-            client,
-            tx,
-            amount: amount()?,
-        },
-        "dispute" => Transaction::Dispute { client, tx },
-        "resolve" => Transaction::Resolve { client, tx },
-        "chargeback" => Transaction::Chargeback { client, tx },
-        _ => return Err(RowError::Unreadable),
-    })
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 use crate::{
     ClientId, Engine, Rejection,
     Rejection::{
-        AccountLocked, BalanceOutOfRange, DuplicateDeposit, InsufficientFunds, UnknownDeposit,
+        AccountLocked, BalanceOutOfRange, DuplicateTransaction, InsufficientFunds, UnknownDeposit,
         WrongDisputeState,
     },
     Transaction, TxId,
@@ -223,7 +223,7 @@ fn dispute_steps_out_of_order_are_ignored() {
 #[test]
 fn repeated_deposit_id_is_rejected_and_keeps_the_original() {
     let mut engine = engine_after(&[deposit(1, 1, "5")]);
-    assert_rejected(&mut engine, deposit(1, 1, "7"), DuplicateDeposit);
+    assert_rejected(&mut engine, deposit(1, 1, "7"), DuplicateTransaction);
 
     assert_eq!(engine.apply(dispute(1, 1)), Ok(()));
     assert_account(&engine, 1, ["0", "5", "5"], false);
@@ -232,7 +232,7 @@ fn repeated_deposit_id_is_rejected_and_keeps_the_original() {
 #[test]
 fn rejected_deposit_still_opens_an_account_for_a_new_client() {
     let mut engine = engine_after(&[deposit(1, 1, "5")]);
-    assert_eq!(engine.apply(deposit(2, 1, "7")), Err(DuplicateDeposit));
+    assert_eq!(engine.apply(deposit(2, 1, "7")), Err(DuplicateTransaction));
     assert_account(&engine, 2, ["0", "0", "0"], false);
 }
 
@@ -289,7 +289,7 @@ fn rejection_codes_are_stable() {
         Rejection::InvalidAmount,
         InsufficientFunds,
         AccountLocked,
-        DuplicateDeposit,
+        DuplicateTransaction,
         UnknownDeposit,
         WrongDisputeState,
         BalanceOutOfRange,

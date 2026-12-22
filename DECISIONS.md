@@ -6,7 +6,7 @@ Some cases can reasonably be handled in more than one way. These are the rules t
 
 A dispute moves money from available to held. That works for money that came in. A withdrawal has already left the account, so there is nothing to hold.
 
-**Trade-off:** a client cannot contest a withdrawal here. In return there is one set of dispute rules, and withdrawals do not have to be kept in memory. It also means a repeated withdrawal id is not noticed: the engine relies on transaction ids being unique.
+**Trade-off:** a client cannot contest a withdrawal here. In return there is one set of dispute rules, and withdrawals do not have to be kept in memory. It also means the main program does not notice a repeated withdrawal id: it relies on transaction ids being unique. The server does notice one, because a sender may repeat a row after a lost connection.
 
 ## 2. A dispute holds the full amount, even if the money is gone
 

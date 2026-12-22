@@ -37,3 +37,17 @@ pub enum Transaction {
     /// Ends a dispute by returning the deposit, and locks the account.
     Chargeback { client: ClientId, tx: TxId },
 }
+
+impl Transaction {
+    /// The client whose account the transaction concerns.
+    #[must_use]
+    pub const fn client(&self) -> ClientId {
+        match self {
+            Self::Deposit { client, .. }
+            | Self::Withdrawal { client, .. }
+            | Self::Dispute { client, .. }
+            | Self::Resolve { client, .. }
+            | Self::Chargeback { client, .. } => *client,
+        }
+    }
+}

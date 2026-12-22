@@ -1,0 +1,72 @@
+# Server
+
+Takes transactions over TCP from many connections at once. When it stops, it prints the accounts like the main program does.
+
+```sh
+cargo run --release -p server -- 127.0.0.1:7878 > accounts.csv
+```
+
+Without an address it listens on `127.0.0.1:7878`. Ctrl-C or SIGTERM stops it: it accepts no one new, lets each connection finish its current row and receive its answers, and then prints the accounts.
+
+## Protocol
+
+A sender opens a connection, sends the same CSV as in a file (UTF-8 without a byte-order mark, lines ending in LF or CRLF), starting with the header, and ends its input when it is done. The server answers every row in order with its number and the result:
+
+```text
+type,client,tx,amount
+deposit,1,1,5            1,ok
+withdrawal,1,2,9         2,R003
+```
+
+The R codes are the ones in the [main README](../../README.md#errors). Blank lines are not counted. Two codes end the connection: `E003` for a wrong header and `E005` for a line that is too long.
+
+What a sender needs to know:
+
+- **Read the answers while sending.** A sender that never reads them is disconnected.
+- **After a lost connection**, open a new one and continue from the first row without an answer. If that row had been applied, a deposit or withdrawal is answered with `R005` and changes nothing. A repeated dispute step that had been applied is answered with `R007`.
+- **Wait for each answer if the order matters.** A refused row is not remembered, so it can succeed when it is sent again. If later rows were already on their way, the balances can then differ from what the file order would give.
+- **Send one client's rows over one connection at a time.** Rows on different connections have no fixed order, so a dispute could overtake its deposit.
+- **End every row with a line break.** A last row without one is refused with `R001`, because it may have been cut off in the middle of an amount.
+
+## Errors
+
+The server prints these on standard error, which never contains amounts, balances or ids.
+
+| Code | Meaning |
+|---|---|
+| E001 | the address is not valid |
+| E004 | the accounts cannot be written |
+| E006 | the server cannot start, for example because the port is in use |
+| E007 | connections have to wait, usually for too few file descriptors |
+
+## Limits
+
+| Limit | Value | Why |
+|---|---|---|
+| Connections | 10,000 | More wait in the operating system's queue. |
+| Line | 1,024 bytes | Far more than a valid row needs. |
+| Time for one line, or for reading answers | 60 seconds | Counts for the whole line, so sending it byte by byte does not extend it. |
+| Time to read the last answers when the server closes a connection | 3 seconds | Closing at once could lose answers that are still on their way. |
+| Time to finish when the server stops | 8 seconds | After that the remaining connections are closed. |
+
+Every connection needs a file descriptor. If the system allows fewer than you need, raise the limit first, for example with `ulimit -n 20000`. The server says so once, with `E007`, when connections have to wait for that reason.
+
+## What it does not do
+
+- **It keeps accounts in memory only.** `ok` means applied, not saved. If the process is killed, the accounts are lost. Surviving that needs a journal on disk, written before each answer.
+- **It does not know who is sending.** There is no login and no encryption, so it listens on this machine only unless told otherwise.
+- **It does not limit a single sender.** One machine can take all 10,000 places. On a public address, put a limit per sender in front.
+- **It does not check that ids are unique.** Only a repeat of the same kind of row for the same client is sure to be noticed. The input guarantees unique ids.
+- **It never forgets a deposit or an applied withdrawal**, so its memory grows with them.
+
+## Measuring
+
+Start the server, then run the load example from a second terminal. The table in the main README used these three runs:
+
+```sh
+cargo run --release -p server --example load -- 127.0.0.1:7878 1000 1000
+cargo run --release -p server --example load -- 127.0.0.1:7878 5000 200
+cargo run --release -p server --example load -- 127.0.0.1:7878 10000 50
+```
+
+The arguments are the address, the number of connections and the rows on each. Raise `ulimit -n` in both terminals, and restart the server before every run, because it refuses ids it has seen. Every row deposits 1, so after stopping the server, the `total` of every client must equal the number of rows on each connection.

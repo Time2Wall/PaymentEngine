@@ -5,7 +5,6 @@
 
 mod error;
 mod input;
-mod output;
 mod report;
 
 use std::{
@@ -16,11 +15,9 @@ use std::{
 };
 
 use engine::Engine;
+use wire::RowError;
 
-use crate::{
-    error::{FatalError, RowError},
-    report::Report,
-};
+use crate::{error::FatalError, report::Report};
 
 fn main() -> ExitCode {
     // A closed standard error must not turn a good run into a failed one, so
@@ -52,7 +49,7 @@ fn run() -> Result<Report, FatalError> {
         report.record(outcome);
     }
 
-    match output::write_accounts(io::stdout().lock(), &engine) {
+    match wire::write_accounts(io::stdout().lock(), engine.accounts()) {
         // The reader closed the pipe because it has seen enough, as `head` does.
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(report),
         Err(error) => Err(FatalError::Output(error.kind())),

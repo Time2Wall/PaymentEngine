@@ -1,0 +1,127 @@
+//! Takes transactions from many connections at once into one set of accounts.
+
+mod connection;
+mod ledger;
+
+use std::{
+    io::{self, Write},
+    sync::Arc,
+    time::Duration,
+};
+
+use engine::{Account, ClientId};
+use tokio::{
+    net::{TcpListener, TcpStream},
+    sync::watch,
+    task::{JoinError, JoinSet},
+    time::{sleep, timeout},
+};
+
+use crate::ledger::Ledger;
+
+/// What one sender, or all of them together, may use.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    /// Open connections. More wait in the operating system's queue.
+    pub connections: usize,
+    /// Bytes in one line. The longest useful line is far shorter.
+    pub line_length: u64,
+    /// How long a sender may take for one line, or for reading its answers.
+    pub idle: Duration,
+    /// How long a sender that still sends gets to read its last answers.
+    pub linger: Duration,
+    /// How long connections get to finish when the server stops.
+    pub shutdown: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            connections: 10_000,
+            line_length: 1024,
+            idle: Duration::from_mins(1),
+            linger: Duration::from_secs(3),
+            shutdown: Duration::from_secs(8),
+        }
+    }
+}
+
+/// What is left when the server has stopped.
+pub struct Outcome {
+    /// All accounts, ordered by client.
+    pub accounts: Vec<(ClientId, Account)>,
+    /// Connections that ended normally.
+    pub finished: u64,
+    /// Connections that broke, stalled or were refused.
+    pub failed: u64,
+}
+
+/// Serves connections until `stop` completes, then lets them finish.
+pub async fn run(listener: TcpListener, limits: Limits, stop: impl Future<Output = ()>) -> Outcome {
+    let ledger = Arc::new(Ledger::default());
+    let (stop_connections, stopping) = watch::channel(false);
+    let mut connections = JoinSet::new();
+    let mut outcome = Outcome {
+        accounts: Vec::new(),
+        finished: 0,
+        failed: 0,
+    };
+
+    let mut warned = false;
+    tokio::pin!(stop);
+    loop {
+        tokio::select! {
+            () = &mut stop => break,
+            accepted = listener.accept(), if connections.len() < limits.connections => {
+                match accepted {
+                    Ok((stream, _)) => {
+                        connections.spawn(serve(stream, Arc::clone(&ledger), limits, stopping.clone()));
+                    }
+                    Err(error) => {
+                        if !warned {
+                            writeln!(io::stderr(), "E007: some connections have to wait: {error}").ok();
+                            warned = true;
+                        }
+                        // Usually too many open files. Connections that end free some.
+                        sleep(Duration::from_millis(100)).await;
+                    }
+                }
+            }
+            Some(ended) = connections.join_next() => outcome.count(&ended),
+        }
+    }
+
+    drop(listener);
+    stop_connections.send_replace(true);
+    let finish = async {
+        while let Some(ended) = connections.join_next().await {
+            outcome.count(&ended);
+        }
+    };
+    if timeout(limits.shutdown, finish).await.is_err() {
+        outcome.failed = outcome.failed.saturating_add(connections.len() as u64);
+        // Also waits for the tasks to end, so no account changes after this.
+        connections.shutdown().await;
+    }
+    outcome.accounts = ledger.accounts();
+    outcome
+}
+
+async fn serve(
+    stream: TcpStream,
+    ledger: Arc<Ledger>,
+    limits: Limits,
+    stopping: watch::Receiver<bool>,
+) -> io::Result<()> {
+    connection::serve(stream, &ledger, &limits, stopping).await
+}
+
+impl Outcome {
+    fn count(&mut self, ended: &Result<io::Result<()>, JoinError>) {
+        let counter = match ended {
+            Ok(Ok(())) => &mut self.finished,
+            _ => &mut self.failed,
+        };
+        *counter = counter.saturating_add(1);
+    }
+}

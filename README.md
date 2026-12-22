@@ -17,13 +17,14 @@ cargo run -- tests/fixtures/disputes.csv
 | Part | Job |
 |---|---|
 | `crates/engine` | The rules of money. A library with no input or output, so it can be tested and reused on its own. |
-| `src/input.rs` | Turns one CSV row at a time into a `Transaction`, or a reason to skip it. |
-| `src/output.rs` | Prints the accounts, ordered by client, with four decimal places. |
-| `src/report.rs`, `src/error.rs` | Count skipped rows by reason, and define the error codes. |
+| `crates/wire` | The text form: turns one row into a `Transaction` or a reason to skip it, and prints accounts. |
+| `src` | The command-line program: reads the file row by row, counts skipped rows by reason, reports errors. |
+| `crates/server` | Optional. Takes transactions from thousands of connections at once. |
+| `crates/simulator`, `web` | Optional. The same engine on a [page in the browser](web/README.md). |
 
 `docs/architecture.html` is an interactive diagram of these parts. Download it and open it in a browser.
 
-An optional [simulator page](web/README.md) runs the same engine in a browser. It is not part of the default build.
+`cargo build` and `cargo run` leave the optional parts out, so the main program does not depend on them.
 
 ## Assumptions
 
@@ -31,7 +32,7 @@ Five business rules could reasonably have gone another way. [DECISIONS.md](DECIS
 
 Smaller ones:
 
-- Transaction ids are unique. A repeated deposit id is refused. A repeated withdrawal id is not noticed, because withdrawals are not stored.
+- Transaction ids are unique. A repeated deposit id is refused. A repeated withdrawal id is not noticed, because the program does not store withdrawals. The server does notice it.
 - An amount is greater than zero and has at most four decimal places. `1.50000` is accepted as 1.5. `1.00001` is skipped, not rounded.
 - A valid deposit or withdrawal opens an account for a new client even if it is then refused. A dispute, resolve or chargeback never does.
 - An amount on a dispute, resolve or chargeback is ignored.
@@ -46,9 +47,7 @@ Smaller ones:
 
 During development the program was also compared with separately written models on thousands of random files. Every balance matched. Those scripts are not part of the repository.
 
-```sh
-cargo test
-```
+`cargo test` runs the tests of the main program. `cargo test --workspace` adds the server and the simulator.
 
 ## Errors
 
@@ -60,7 +59,7 @@ A bad row never stops the run. It is skipped, and standard error gets one line p
 | R002 | its amount is missing, not positive, too precise or too large |
 | R003 | the available funds are too low |
 | R004 | the account is locked |
-| R005 | a deposit with this id already exists |
+| R005 | a transaction with this id was already applied |
 | R006 | the client has no deposit with this id |
 | R007 | the deposit is not in the state this step needs |
 | R008 | a balance would become too large to store exactly |
@@ -82,21 +81,33 @@ There is no `unsafe` code. Lints reject `unwrap`, `expect`, `panic!`, indexing a
 
 Rows are streamed, so the file is never held in memory. What grows is the record of accepted deposits, because any of them may still be disputed: about 42 bytes each at 10 million deposits, with a short peak of about 62 bytes while the table grows. There can be at most 65,536 accounts. Three million mixed rows take about six seconds and 81 MB on a shared 4-core machine with `cargo run`.
 
-**Why there is no async runtime.** The program reads one file in order, and each row may depend on the ones before it. It never waits for several things at once, so tokio would add a dependency and no speed.
-
-**In a server with thousands of connections** that changes, because most of the time goes into waiting for the network. There I would use tokio:
-
-- One task per connection reads and parses rows, and sends each transaction to a worker chosen by client id.
-- Each worker owns one engine and receives through a bounded channel. When a worker falls behind, its senders wait instead of filling memory.
-- The engine stays as it is. `apply` only calculates and never waits, so it does not need to be async.
-
-No locks are needed, because a dispute must name the owner of the deposit and therefore never leaves its worker. The gap to close is that a repeated deposit id would only be noticed within one worker.
-
 Known limits:
 
 - Four billion deposits would not fit in memory. That needs a store on disk, or a time limit on disputes.
-- A single line has no length limit. A server should set one.
-- A file cut off in the middle of its last row can still look valid. A sender should supply a row count or checksum.
+- A single line has no length limit in the command-line program. The server has one.
+- A file cut off in the middle of its last row can still look valid. The server does not have this problem, because it only applies rows that end with a line break.
+
+## Many connections at once
+
+The main program is not asynchronous. It reads one file in order and never waits for several things at once, so an async runtime would add a dependency and no speed.
+
+A server does wait, mostly for the network, so `crates/server` uses tokio. Every connection gets its own light task, and all of them share one set of accounts.
+
+```sh
+cargo run --release -p server -- 127.0.0.1:7878 > accounts.csv
+```
+
+- **Concurrent.** Accounts are split by client into 16 parts, each behind its own lock. A lock is held only while one transaction is calculated, never while waiting for the network.
+- **Reliable.** Every row is answered, so a sender knows how far it got. A deposit or withdrawal that is sent again after a lost connection is refused, not applied twice. Stopping the server loses no answer of a sender that keeps reading.
+- **Protected.** The number of connections, the length of a line and the time a sender may take are limited, so one bad connection cannot hold up the rest. The connection limit is shared by everyone, so a server open to the world also needs a limit per sender in front of it.
+
+| Connections at once | Rows applied | Time | Median answer | 99% answered within |
+|---|---|---|---|---|
+| 1,000 | 1,000,000 | 8.2 s | 7 ms | 21 ms |
+| 5,000 | 1,000,000 | 9.8 s | 22 ms | 133 ms |
+| 10,000 | 500,000 | 5.6 s | 22 ms | 274 ms |
+
+Each sender waited for an answer before sending its next row. All totals were exact, and memory stayed below 130 MB. This was one run each, with the senders on the same 4-core machine. [crates/server](crates/server/README.md) describes the protocol, the limits and how to repeat the measurement.
 
 ## Use of AI
 

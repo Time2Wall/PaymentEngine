@@ -17,9 +17,9 @@ pub enum Rejection {
     /// The account was locked by a chargeback.
     #[error("the account is locked")]
     AccountLocked,
-    /// An accepted deposit already uses this transaction id.
-    #[error("a deposit with this transaction id already exists")]
-    DuplicateDeposit,
+    /// A transaction with this id was applied before.
+    #[error("a transaction with this id was already applied")]
+    DuplicateTransaction,
     /// No accepted deposit of this client has the referenced transaction id.
     #[error("the client has no deposit with this transaction id")]
     UnknownDeposit,
@@ -39,7 +39,7 @@ impl Rejection {
             Self::InvalidAmount => "R002",
             Self::InsufficientFunds => "R003",
             Self::AccountLocked => "R004",
-            Self::DuplicateDeposit => "R005",
+            Self::DuplicateTransaction => "R005",
             Self::UnknownDeposit => "R006",
             Self::WrongDisputeState => "R007",
             Self::BalanceOutOfRange => "R008",

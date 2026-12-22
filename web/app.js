@@ -120,7 +120,7 @@ function render() {
     ? "Nothing yet. Press Step to send the first transaction."
     : latest ? `Skipped, ${latest}. No balance changed.` : APPLIED[rows[results.length - 1][0]];
 
-  const accounts = simulator.accounts().split("\n").filter(Boolean).map((line) => line.split(","));
+  const accounts = simulator.accounts().trim().split("\n").slice(1).map((line) => line.split(","));
   const low = Math.min(0, ...accounts.map((account) => Number(account[1])));
   const high = Math.max(1, ...accounts.map((account) => Math.max(Number(account[1]), 0) + Number(account[2])));
   const scale = (value) => ((value - low) / (high - low)) * 100;

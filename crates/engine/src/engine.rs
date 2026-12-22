@@ -60,16 +60,16 @@ impl Engine {
     }
 
     /// All accounts, ordered by client.
-    pub fn accounts(&self) -> impl Iterator<Item = (ClientId, &Account)> {
+    pub fn accounts(&self) -> impl Iterator<Item = (ClientId, Account)> {
         self.accounts
             .iter()
-            .map(|(client, account)| (*client, account))
+            .map(|(client, account)| (*client, *account))
     }
 
     fn deposit(&mut self, client: ClientId, tx: TxId, amount: Amount) -> Result<(), Rejection> {
         let account = self.accounts.entry(client).or_default();
         let Entry::Vacant(slot) = self.deposits.entry(tx) else {
-            return Err(Rejection::DuplicateDeposit);
+            return Err(Rejection::DuplicateTransaction);
         };
         *account = account.deposit(amount)?;
         slot.insert(Deposit {

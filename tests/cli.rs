@@ -79,7 +79,7 @@ fn skipped_rows_are_counted_by_reason() {
 R001: skipped 7 of 16 records, first at data record 2: the row is not a valid transaction
 R002: skipped 3 of 16 records, first at data record 9: the amount is not a positive number in range with at most four decimal places
 R003: skipped 1 of 16 records, first at data record 12: the available funds are too low
-R005: skipped 1 of 16 records, first at data record 15: a deposit with this transaction id already exists
+R005: skipped 1 of 16 records, first at data record 15: a transaction with this id was already applied
 R006: skipped 1 of 16 records, first at data record 13: the client has no deposit with this transaction id
 R007: skipped 1 of 16 records, first at data record 14: the deposit's dispute state does not allow this
 "

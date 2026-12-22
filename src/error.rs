@@ -1,30 +1,8 @@
-//! What can go wrong, with a stable code for each case.
+//! What stops a run, with a stable code for each case.
 
 use std::{io, process::ExitCode};
 
-use engine::Rejection;
 use thiserror::Error;
-
-/// Why one row was skipped. The run continues.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Error)]
-pub enum RowError {
-    /// The row has no known type, or its client, transaction or shape is wrong.
-    #[error("the row is not a valid transaction")]
-    Unreadable,
-    /// The row is well formed, but the engine refused it.
-    #[error(transparent)]
-    Rejected(#[from] Rejection),
-}
-
-impl RowError {
-    /// A stable identifier for reports.
-    pub const fn code(self) -> &'static str {
-        match self {
-            Self::Unreadable => "R001",
-            Self::Rejected(rejection) => rejection.code(),
-        }
-    }
-}
 
 /// Why the whole run stopped. Nothing was written to standard output, unless
 /// writing itself failed.
