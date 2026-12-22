@@ -450,7 +450,8 @@ async fn a_row_that_cannot_be_stored_is_never_confirmed() {
     assert_eq!(read_to_end(&mut stream).await, "");
     // The server stops by itself, without accounts that are not on disk.
     let outcome = timeout(PATIENCE, server.task).await.unwrap().unwrap();
-    assert!(matches!(outcome, Err(DatabaseError::Sqlite(_))));
+    let error = outcome.err().unwrap().to_string();
+    assert_eq!(error, "Error code 1811: constraint failed");
 }
 
 #[tokio::test]
@@ -461,7 +462,8 @@ async fn a_database_in_use_or_of_another_kind_is_refused() {
     server.exchange(format!("{HEADER}deposit,1,1,5\n")).await;
     let second = Server::start_with(database.clone(), Limits::default(), ()).await;
     let outcome = timeout(PATIENCE, second.task).await.unwrap().unwrap();
-    assert!(matches!(outcome, Err(DatabaseError::Sqlite(_))));
+    let error = outcome.err().unwrap().to_string();
+    assert_eq!(error, "Error code 5: database is locked");
     server.stop().await;
 
     let connection = rusqlite::Connection::open(&database).unwrap();
@@ -471,10 +473,40 @@ async fn a_database_in_use_or_of_another_kind_is_refused() {
     drop(connection);
     let third = Server::start_with(database, Limits::default(), ()).await;
     let outcome = timeout(PATIENCE, third.task).await.unwrap().unwrap();
-    assert!(matches!(outcome, Err(DatabaseError::Foreign)));
+    let error = outcome.err().unwrap().to_string();
+    assert_eq!(error, "it holds something this program did not write");
 }
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_payments-server");
+
+#[cfg(unix)]
+#[tokio::test]
+async fn every_database_name_is_a_file_that_only_its_user_can_read() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let folder = TempDir::new().unwrap();
+    for name in [":memory:", "file:x?mode=memory"] {
+        // Relative names, as a user would type them.
+        let mut command = Command::new(PROGRAM);
+        let program = Program::spawn(command.current_dir(folder.path()), Path::new(name));
+        // The amount of a dispute has no meaning, so it is not stored.
+        program.exchange(&format!("{HEADER}deposit,1,1,5\ndispute,1,1,{name}\n"));
+        program.stop();
+
+        let file = folder.path().join(name);
+        let mode = fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{name}");
+        assert!(
+            !fs::read(&file)
+                .unwrap()
+                .windows(name.len())
+                .any(|part| part == name.as_bytes())
+        );
+        let mut command = Command::new(PROGRAM);
+        let program = Program::spawn(command.current_dir(folder.path()), Path::new(name));
+        assert_eq!(program.stop().0, accounts("1,0.0000,5.0000,5.0000,false\n"));
+    }
+}
 
 /// The program itself, in a process of its own.
 #[cfg(unix)]
@@ -553,6 +585,7 @@ fn a_crash_loses_nothing_that_was_confirmed() {
     let mut program = Program::start(&database);
 
     // Each sender deposits 1 per row until the program is gone.
+    let (answered, first_answers) = std::sync::mpsc::channel();
     let senders: Vec<_> = (1..=8_u32)
         .map(|client| {
             let mut stream = std::net::TcpStream::connect(&program.address).unwrap();
@@ -564,18 +597,23 @@ fn a_crash_loses_nothing_that_was_confirmed() {
                 }
                 std::io::Write::write_all(&mut input, rows.as_bytes()).ok();
             });
+            let answered = answered.clone();
             std::thread::spawn(move || {
-                let mut answers = Vec::new();
+                let mut answers = vec![0];
+                stream.read_exact(&mut answers).unwrap();
+                answered.send(()).unwrap();
                 stream.read_to_end(&mut answers).ok();
                 String::from_utf8(answers).unwrap().matches(",ok\n").count()
             })
         })
         .collect();
-    std::thread::sleep(Duration::from_millis(200));
+    for _ in &senders {
+        first_answers.recv_timeout(PATIENCE).unwrap();
+    }
     program.process.kill().unwrap();
     program.process.wait().unwrap();
     let confirmed: Vec<usize> = senders.into_iter().map(|it| it.join().unwrap()).collect();
-    assert!(confirmed.iter().sum::<usize>() > 0, "nothing was confirmed");
+    assert!(confirmed.iter().all(|count| *count > 0), "{confirmed:?}");
 
     let (output, _) = Program::start(&database).stop();
     for (client, confirmed) in (1..).zip(confirmed) {

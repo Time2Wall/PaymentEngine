@@ -30,12 +30,14 @@ What a sender needs to know:
 
 ## Database
 
-The database is a single table, `applied`, with one row for every transaction that was applied, in order. It holds no balances: at the start, the server applies all rows again. Half a million rows take less than a second.
+The database is a single table, `applied`, with one row for every transaction that was applied, in order. It holds no balances: at the start, the server applies all rows again. Half a million rows take less than a second, and senders wait until it is done.
 
 - **Saved means on disk.** Every commit waits for the disk (`synchronous = FULL`), so `ok` survives a power cut as well as a crash.
 - **One commit serves many rows.** While the disk is busy, new rows wait and then share the next commit.
 - **If saving fails, the server stops.** Rows it could not save are never confirmed, and it prints no accounts.
-- **It contains payment data.** Only the user who runs the server can read the file. While the server runs, SQLite keeps a second file next to it, ending in `-wal`. Copy the database only when the server is stopped.
+- **It contains payment data.** The server creates the file so that only its user can read it (on Unix). A file that already exists keeps its permissions.
+- **Copy it only after a clean stop.** While the server runs, and after a crash, the newest payments are in a second file whose name ends in `-wal`. After a crash, start and stop the server once before copying, or keep both files together.
+- **Only applied rows are stored.** An account that never had one, because its first withdrawal was refused, is not there after a restart.
 
 ## Errors
 
@@ -43,11 +45,13 @@ The server prints these on standard error, which never contains amounts, balance
 
 | Code | Meaning |
 |---|---|
-| E001 | the address is not valid |
+| E001 | the address is not valid, or there are too many arguments |
 | E004 | the accounts cannot be written |
 | E006 | the server cannot start, for example because the port is in use |
 | E007 | connections have to wait, usually for too few file descriptors |
 | E008 | the database cannot be used, for example because the disk is full or another server has it open |
+
+After E001 the exit code is 2, and after E004, E006 or E008 it is 1. E007 does not stop the server.
 
 ## Limits
 
@@ -57,16 +61,16 @@ The server prints these on standard error, which never contains amounts, balance
 | Line | 1,024 bytes | Far more than a valid row needs. |
 | Time for one line, or for reading answers | 60 seconds | Counts for the whole line, so sending it byte by byte does not extend it. |
 | Time to read the last answers when the server closes a connection | 3 seconds | Closing at once could lose answers that are still on their way. |
-| Time to finish when the server stops | 8 seconds | After that the remaining connections are closed. |
+| Time to finish when the server stops | 8 seconds | After that the remaining connections are closed. A slow disk can add to it, because the last payments are still saved. |
 
 Every connection needs a file descriptor. If the system allows fewer than you need, raise the limit first, for example with `ulimit -n 20000`. The server says so once, with `E007`, when connections have to wait for that reason.
 
 ## What it does not do
 
 - **It does not know who is sending.** There is no login and no encryption, so it listens on this machine only unless told otherwise.
-- **It does not limit a single sender.** One machine can take all 10,000 places. On a public address, put a limit per sender in front.
+- **It does not limit a single sender.** One machine can take all 10,000 places, and thousands of connections that send without waiting slow down the answers for everyone. On a public address, put a limit per sender in front.
 - **It does not check that ids are unique.** Only a repeat of the same kind of row for the same client is sure to be noticed. The input guarantees unique ids.
-- **It never forgets a deposit or an applied withdrawal**, so its memory, its database and the time it takes to start grow with them.
+- **It never forgets.** Its memory grows with every deposit and withdrawal, and its database and start time with every applied row.
 
 ## Measuring
 

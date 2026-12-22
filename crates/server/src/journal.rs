@@ -4,7 +4,7 @@
 //! The database holds what happened, not the balances. A start applies it again
 //! from the beginning, so the rules of money stay in the engine alone.
 
-use std::path::Path;
+use std::{path::Path, time::Duration};
 
 use engine::{Rejection, Transaction};
 use rusqlite::{Connection, ffi};
@@ -47,19 +47,20 @@ pub struct Journal(Connection);
 impl Journal {
     /// Opens the database, or creates one that only this user can read.
     pub fn open(path: &Path) -> Result<Self, DatabaseError> {
+        // SQLite keeps nothing on disk for some names, such as `:memory:` or none at
+        // all. With a folder in front, every name is a file.
+        let path = Path::new(".").join(path);
         #[cfg(unix)]
         {
             use std::{fs::OpenOptions, os::unix::fs::OpenOptionsExt};
             // If this fails, SQLite fails too and says why.
             let mut options = OpenOptions::new();
-            options
-                .create(true)
-                .append(true)
-                .mode(0o600)
-                .open(path)
-                .ok();
+            options.create(true).append(true).mode(0o600);
+            options.open(&path).ok();
         }
         let connection = Connection::open(path)?;
+        // A database in use stays in use, so waiting for it would only hide that.
+        connection.busy_timeout(Duration::ZERO)?;
         // EXCLUSIVE keeps a second server away. FULL waits for the disk on every
         // commit, so a power cut loses nothing either.
         connection.execute_batch(
@@ -109,8 +110,9 @@ impl Journal {
         let mut waiting = Vec::new();
         while let Some(first) = entries.blocking_recv() {
             let batch = self.0.transaction()?;
-            let mut insert = batch.prepare_cached(
-                "INSERT INTO applied (type, client, tx, amount) VALUES (?, ?, ?, nullif(?, ''))",
+            let mut insert = batch.prepare(
+                "INSERT INTO applied (type, client, tx, amount)
+                 VALUES (?1, ?2, ?3, CASE WHEN ?1 IN ('deposit', 'withdrawal') THEN ?4 END)",
             )?;
             // This ends, because connections stop sending until their barrier opens.
             let mut next = Some(first);

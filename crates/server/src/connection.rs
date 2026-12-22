@@ -25,7 +25,9 @@ pub async fn serve(
     // Answers are small. Without this, the system holds some back to send more at once.
     stream.set_nodelay(true)?;
     let (input, mut output) = stream.split();
-    let mut input = BufReader::new(input);
+    // All answers wait for the same commit, so the buffer also limits how much one
+    // sender can put into it.
+    let mut input = BufReader::with_capacity(1024, input);
     let mut line = Vec::new();
     let mut replies = Vec::new();
     let mut header_seen = false;

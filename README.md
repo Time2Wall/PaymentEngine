@@ -48,7 +48,7 @@ Smaller ones:
 
 During development the program was also compared with separately written models on thousands of random files. Every balance matched. Those scripts are not part of the repository.
 
-`cargo test` runs the tests of the main program. `cargo test --workspace` adds the server and the simulator. Together they run 99% of the lines. The page itself was checked by hand in a browser.
+`cargo test` runs the tests of the main program. `cargo test --workspace` adds the server and the simulator, and needs a C compiler for SQLite. Together they run 99% of the lines. The page itself was checked by hand in a browser.
 
 ## Errors
 
@@ -105,11 +105,11 @@ cargo run --release -p server -- 127.0.0.1:7878 payments.db > accounts.csv
 
 | Connections at once | Rows applied | Time | Median answer | 99% answered within |
 |---|---|---|---|---|
-| 1,000 | 1,000,000 | 10.5 s | 10 ms | 22 ms |
-| 5,000 | 1,000,000 | 10.9 s | 50 ms | 105 ms |
-| 10,000 | 500,000 | 6.3 s | 107 ms | 236 ms |
+| 1,000 | 1,000,000 | 10.1 s | 9 ms | 26 ms |
+| 5,000 | 1,000,000 | 10.1 s | 48 ms | 103 ms |
+| 10,000 | 500,000 | 5.2 s | 90 ms | 202 ms |
 
-Each sender waited for an answer before sending its next row. All totals were exact, and memory stayed below 140 MB. This was one run each, with the senders on the same 4-core machine. The times depend on how fast its disk confirms a write. [crates/server](crates/server/README.md) describes the protocol, the limits and how to repeat the measurement.
+Each sender waited for an answer before sending its next row. All totals were exact, and memory stayed below 80 MB. This was one run each, with the senders on the same 4-core machine. The times depend on how fast its disk confirms a write, here about 0.2 ms. [crates/server](crates/server/README.md) describes the protocol, the limits and how to repeat the measurement.
 
 ## Use of AI
 

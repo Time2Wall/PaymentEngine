@@ -16,7 +16,8 @@ use tokio::{
 use crate::journal::{DatabaseError, Entry, Journal};
 
 /// More shards let more threads work at once, and shorten the pause when one
-/// shard's table of deposits grows.
+/// shard's table of deposits grows. A repeated id is noticed within one shard, so
+/// another number, or a stricter rule in the engine, could refuse stored rows.
 const SHARDS: usize = 16;
 
 /// All accounts, split by client so that threads rarely wait for each other.

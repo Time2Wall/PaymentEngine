@@ -26,5 +26,6 @@ rustc-ice-*.txt
 # Built by the commands in the README
 /web/pkg
 
-# The server's database
-/payments.db*
+# Payment data that the server and the commands in the README write
+payments.db*
+/accounts.csv
