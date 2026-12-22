@@ -1,12 +1,12 @@
 # Server
 
-Takes transactions over TCP from many connections at once. When it stops, it prints the accounts like the main program does.
+Takes transactions over TCP from many connections at once. It saves every payment before it confirms it, and when it stops, it prints the accounts like the main program does.
 
 ```sh
-cargo run --release -p server -- 127.0.0.1:7878 > accounts.csv
+cargo run --release -p server -- 127.0.0.1:7878 payments.db > accounts.csv
 ```
 
-Without an address it listens on `127.0.0.1:7878`. Ctrl-C or SIGTERM stops it: it accepts no one new, lets each connection finish its current row and receive its answers, and then prints the accounts.
+Both arguments are optional, and these are their defaults. The first build takes longer, because it compiles SQLite and needs a C compiler. Ctrl-C or SIGTERM stops it: it accepts no one new, lets each connection finish its current row, gives it a few seconds to receive its answers (see [Limits](#limits)), and then prints all accounts. The next start continues with them.
 
 ## Protocol
 
@@ -23,10 +23,19 @@ The R codes are the ones in the [main README](../../README.md#errors). Blank lin
 What a sender needs to know:
 
 - **Read the answers while sending.** A sender that never reads them is disconnected.
-- **After a lost connection**, open a new one and continue from the first row without an answer. If that row had been applied, a deposit or withdrawal is answered with `R005` and changes nothing. A repeated dispute step that had been applied is answered with `R007`.
+- **After a lost connection**, open a new one and continue from the first row without an answer. If that row had been applied, a deposit or withdrawal is answered with `R005` and changes nothing, even if the server was restarted in between. A repeated dispute step that had been applied is answered with `R007`.
 - **Wait for each answer if the order matters.** A refused row is not remembered, so it can succeed when it is sent again. If later rows were already on their way, the balances can then differ from what the file order would give.
 - **Send one client's rows over one connection at a time.** Rows on different connections have no fixed order, so a dispute could overtake its deposit.
 - **End every row with a line break.** A last row without one is refused with `R001`, because it may have been cut off in the middle of an amount.
+
+## Database
+
+The database is a single table, `applied`, with one row for every transaction that was applied, in order. It holds no balances: at the start, the server applies all rows again. Half a million rows take less than a second.
+
+- **Saved means on disk.** Every commit waits for the disk (`synchronous = FULL`), so `ok` survives a power cut as well as a crash.
+- **One commit serves many rows.** While the disk is busy, new rows wait and then share the next commit.
+- **If saving fails, the server stops.** Rows it could not save are never confirmed, and it prints no accounts.
+- **It contains payment data.** Only the user who runs the server can read the file. While the server runs, SQLite keeps a second file next to it, ending in `-wal`. Copy the database only when the server is stopped.
 
 ## Errors
 
@@ -38,6 +47,7 @@ The server prints these on standard error, which never contains amounts, balance
 | E004 | the accounts cannot be written |
 | E006 | the server cannot start, for example because the port is in use |
 | E007 | connections have to wait, usually for too few file descriptors |
+| E008 | the database cannot be used, for example because the disk is full or another server has it open |
 
 ## Limits
 
@@ -53,11 +63,10 @@ Every connection needs a file descriptor. If the system allows fewer than you ne
 
 ## What it does not do
 
-- **It keeps accounts in memory only.** `ok` means applied, not saved. If the process is killed, the accounts are lost. Surviving that needs a journal on disk, written before each answer.
 - **It does not know who is sending.** There is no login and no encryption, so it listens on this machine only unless told otherwise.
 - **It does not limit a single sender.** One machine can take all 10,000 places. On a public address, put a limit per sender in front.
 - **It does not check that ids are unique.** Only a repeat of the same kind of row for the same client is sure to be noticed. The input guarantees unique ids.
-- **It never forgets a deposit or an applied withdrawal**, so its memory grows with them.
+- **It never forgets a deposit or an applied withdrawal**, so its memory, its database and the time it takes to start grow with them.
 
 ## Measuring
 
@@ -69,4 +78,4 @@ cargo run --release -p server --example load -- 127.0.0.1:7878 5000 200
 cargo run --release -p server --example load -- 127.0.0.1:7878 10000 50
 ```
 
-The arguments are the address, the number of connections and the rows on each. Raise `ulimit -n` in both terminals, and restart the server before every run, because it refuses ids it has seen. Every row deposits 1, so after stopping the server, the `total` of every client must equal the number of rows on each connection.
+The arguments are the address, the number of connections and the rows on each. Raise `ulimit -n` in both terminals, and start the server with a new database file for every run, because it refuses ids it has seen. Every row deposits 1, so after stopping the server, the `total` of every client must equal the number of rows on each connection.

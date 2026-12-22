@@ -12,8 +12,15 @@ path = "src/main.rs"
 [dependencies]
 engine = { path = "../engine" }
 wire = { path = "../wire" }
+thiserror = "2.0"
 # Waits on thousands of sockets with a few threads.
 tokio = { version = "1.55", features = ["io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+# Keeps the accounts through a crash. `bundled` compiles SQLite, so no system
+# library is needed.
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "cache"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

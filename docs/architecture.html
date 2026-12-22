@@ -146,8 +146,8 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
   <section aria-labelledby="h-server">
     <h2 id="h-server">How thousands of connections share the accounts</h2>
     <figure>
-      <svg viewBox="0 0 960 330" role="img" aria-label="Many senders connect to the server. The accept loop gives each connection its own task, which reads the rows and answers every one. The tasks share a ledger split by client into sixteen parts, each a lock around its own engine. When the server stops, all accounts are printed to standard output.">
-        <rect class="bound" x="172" y="30" width="768" height="280" rx="10"/>
+      <svg viewBox="0 0 960 410" role="img" aria-label="Many senders connect to the server. The accept loop gives each connection its own task, which reads the rows and answers every one. The tasks share a ledger split by client into sixteen parts, each a lock around its own engine. A writer thread saves applied rows to a SQLite database, and only then are they answered. When the server stops, all accounts are printed to standard output.">
+        <rect class="bound" x="172" y="30" width="768" height="362" rx="10"/>
         <text class="bound-title" x="186" y="52">SERVER CRATE (OPTIONAL, TOKIO)</text>
         <rect class="bound" x="560" y="68" width="366" height="162" rx="10"/>
         <text class="bound-title" x="574" y="88">LEDGER, SPLIT BY CLIENT</text>
@@ -158,18 +158,25 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
         <path class="edge" d="M300,123 H358" marker-end="url(#arrow)"/>
         <path class="edge" d="M500,115 C550,112 540,121 588,121" marker-end="url(#arrow)"/>
         <path class="edge" d="M500,131 C550,136 540,185 588,185" marker-end="url(#arrow)"/>
-        <path class="edge" d="M743,208 V268 H502" marker-end="url(#arrow)"/>
-        <text class="lbl" x="624" y="260" text-anchor="middle">when the server stops</text>
-        <path class="edge" d="M360,268 H152" marker-end="url(#arrow)"/>
+        <path class="edge" d="M743,208 V253" marker-end="url(#arrow)"/>
+        <text class="lbl" x="751" y="245">applied rows</text>
+        <path class="edge" d="M743,301 V328" marker-end="url(#arrow)"/>
+        <path class="edge" d="M590,278 H475 V148" marker-end="url(#arrow)"/>
+        <text class="lbl" x="584" y="270" text-anchor="end">saved</text>
+        <path class="edge" d="M560,215 H520 V353 H502" marker-end="url(#arrow)"/>
+        <text class="lbl" x="430" y="322" text-anchor="middle">when the server stops</text>
+        <path class="edge" d="M360,353 H152" marker-end="url(#arrow)"/>
 
         <g class="node" data-id="senders" tabindex="0" role="button" aria-label="Senders"><rect x="28" y="92" width="122" height="46" rx="6"/><rect x="24" y="96" width="122" height="46" rx="6"/><rect x="20" y="100" width="130" height="46" rx="6"/><text x="85" y="128" text-anchor="middle">Senders</text></g>
         <g class="node" data-id="accept" tabindex="0" role="button" aria-label="Accept loop"><rect x="190" y="100" width="110" height="46" rx="6"/><text x="245" y="128" text-anchor="middle">Accept loop</text></g>
         <g class="node" data-id="task" tabindex="0" role="button" aria-label="Connection tasks"><rect x="368" y="92" width="132" height="46" rx="6"/><rect x="364" y="96" width="132" height="46" rx="6"/><rect x="360" y="100" width="140" height="46" rx="6"/><text x="430" y="128" text-anchor="middle">Connection task</text></g>
         <g class="node" data-id="shard" tabindex="0" role="button" aria-label="Shards"><rect x="590" y="100" width="306" height="42" rx="6"/><text x="743" y="126" text-anchor="middle">Shard 1: lock, Engine::apply</text><rect x="590" y="164" width="306" height="42" rx="6"/><text x="743" y="190" text-anchor="middle">Shard 16: lock, Engine::apply</text><text x="743" y="158" text-anchor="middle" style="font-size:12px">…</text></g>
-        <g class="node" data-id="writer" tabindex="0" role="button" aria-label="CSV writer"><rect x="360" y="245" width="140" height="46" rx="6"/><text x="430" y="273" text-anchor="middle">CSV writer</text></g>
-        <g class="node" data-id="stdout" tabindex="0" role="button" aria-label="Standard output"><rect x="20" y="245" width="130" height="46" rx="6"/><text class="mono" x="85" y="273" text-anchor="middle">stdout (CSV)</text></g>
+        <g class="node" data-id="writer" tabindex="0" role="button" aria-label="CSV writer"><rect x="360" y="330" width="140" height="46" rx="6"/><text x="430" y="358" text-anchor="middle">CSV writer</text></g>
+        <g class="node" data-id="stdout" tabindex="0" role="button" aria-label="Standard output"><rect x="20" y="330" width="130" height="46" rx="6"/><text class="mono" x="85" y="358" text-anchor="middle">stdout (CSV)</text></g>
+        <g class="node" data-id="journal" tabindex="0" role="button" aria-label="Writer thread"><rect x="590" y="255" width="306" height="46" rx="6"/><text x="743" y="283" text-anchor="middle">Writer thread, one commit for many rows</text></g>
+        <g class="node" data-id="database" tabindex="0" role="button" aria-label="SQLite database"><rect x="590" y="330" width="306" height="46" rx="6"/><text class="mono" x="743" y="358" text-anchor="middle">payments.db (SQLite)</text></g>
       </svg>
-      <figcaption>A connection waits for the network without holding a thread or a lock. It holds one shard's lock only while one transaction is calculated.</figcaption>
+      <figcaption>A connection waits for the network without holding a thread or a lock. It holds one shard's lock only while one transaction is calculated, and answers only what is saved on disk.</figcaption>
     </figure>
     <div class="detail" id="server-detail" aria-live="polite"></div>
   </section>
@@ -245,7 +252,9 @@ const DETAILS = {
   senders: { t: "Senders", w: "TCP connections", p: ["Each sends the same CSV as in a file and gets an answer for every row: ok, or the reason code.", "After a lost connection a sender continues from the first row without an answer. A deposit or withdrawal that was already applied is refused, so nothing is paid twice.", "Senders are not authenticated, so the server listens on this machine only unless told otherwise."] },
   accept: { t: "Accept loop", w: "crates/server/src/lib.rs", p: ["Starts one light task per connection, up to 10,000. More senders wait in the operating system's queue.", "On Ctrl-C or SIGTERM it accepts no one new and gives the others up to eight seconds to finish their row and receive their answers."] },
   task: { t: "Connection task", w: "crates/server/src/connection.rs", p: ["Reads a line, applies it and answers, in order. Waiting for a slow sender costs the others nothing.", "A line longer than 1,024 bytes, a wrong header or a minute of silence ends this connection and no other.", "A last row without a line break is refused, because the connection may have broken in the middle of an amount."] },
-  shard: { t: "Shards", w: "crates/server/src/ledger.rs, [Mutex<Shard>; 16]", p: ["Each client belongs to one shard. A dispute must name the owner of its deposit, so no transaction needs two shards.", "Threads working on different shards do not wait for each other, and the pause when a table grows is shorter.", "Applied withdrawal ids are remembered here, so that a repeated one is refused. Like the deposits, they stay in memory.", "The gap: a deposit id used by two clients in different shards is not noticed. The input guarantees unique ids."] },
+  shard: { t: "Shards", w: "crates/server/src/ledger.rs, [Mutex<Shard>; 16]", p: ["Each client belongs to one shard. A dispute must name the owner of its deposit, so no transaction needs two shards.", "Threads working on different shards do not wait for each other, and the pause when a table grows is shorter.", "Applied withdrawal ids are remembered here, so that a repeated one is refused. Like the deposits, they stay in memory too.", "The gap: a deposit id used by two clients in different shards is not noticed. The input guarantees unique ids."] },
+  journal: { t: "Writer thread", w: "crates/server/src/journal.rs", p: ["Saves applied rows in the order they were applied, and tells the connections when they are safely on disk.", "Waiting for a disk is slow, so all rows that arrive during one wait share the next commit. That is what keeps thousands of connections fast.", "If saving fails, nothing more is confirmed and the server stops with error E008."] },
+  database: { t: "SQLite database", w: "table applied: position, type, client, tx, amount", p: ["Holds what happened, not the balances. A start applies every row again, so the rules exist only in the engine.", "Survives a crash of the program and a power cut. A test kills the server in the middle of a flood of payments and compares every account.", "One server at a time: a second one that opens the same file is refused.", "Contains payment data, so only the user who runs the server can read the file."] },
   sim: { t: "Simulator (optional)", w: "crates/simulator + web/", p: ["A static page that steps through transactions using the same engine, compiled to WebAssembly.", "No server and no REST API. Left out of the default build, so the command-line program never depends on it."] }
 };
 const inServer = n => n.closest("section").getAttribute("aria-labelledby") === "h-server";

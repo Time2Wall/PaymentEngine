@@ -10,11 +10,13 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read},
     net::SocketAddr,
-    process::{Command, Stdio},
+    path::{Path, PathBuf},
+    process::{Child, ChildStderr, Command, Stdio},
     time::Duration,
 };
 
-use server::{Limits, Outcome};
+use server::{DatabaseError, Limits, Outcome};
+use tempfile::TempDir;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -31,17 +33,27 @@ const PATIENCE: Duration = Duration::from_secs(10);
 struct Server {
     address: SocketAddr,
     stop: oneshot::Sender<()>,
-    task: JoinHandle<Outcome>,
+    task: JoinHandle<Result<Outcome, DatabaseError>>,
 }
 
 impl Server {
     async fn start(limits: Limits) -> Self {
+        let folder = TempDir::new().unwrap();
+        Self::start_with(folder.path().join("test.db"), limits, folder).await
+    }
+
+    /// Keeps `folder` until the server has stopped.
+    async fn start_with(database: PathBuf, limits: Limits, folder: impl Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = oneshot::channel();
-        let task = tokio::spawn(server::run(listener, limits, async {
-            stopped.await.ok();
-        }));
+        let task = tokio::spawn(async move {
+            let _folder = folder;
+            let stop = async {
+                stopped.await.ok();
+            };
+            server::run(listener, &database, limits, stop).await
+        });
         Self {
             address,
             stop,
@@ -65,7 +77,11 @@ impl Server {
     /// connections that finished and failed.
     async fn stop(self) -> (String, u64, u64) {
         self.stop.send(()).unwrap();
-        let outcome = timeout(PATIENCE, self.task).await.unwrap().unwrap();
+        let outcome = timeout(PATIENCE, self.task)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
         let mut csv = Vec::new();
         wire::write_accounts(&mut csv, outcome.accounts).unwrap();
         (
@@ -332,36 +348,179 @@ async fn stopping_does_not_wait_forever() {
     assert_eq!(server.stop().await, (accounts(""), 0, 1));
 }
 
+#[tokio::test]
+async fn a_restart_continues_where_the_server_stopped() {
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    let first = format!(
+        "{HEADER}deposit, 1 ,1, 5.50000\nwithdrawal,1,2,2\nwithdrawal,1,3,9\ndeposit,2,4,7\ndispute,2,4\n"
+    );
+    let server = Server::start_with(database.clone(), Limits::default(), ()).await;
+    let answers = server.exchange(&first).await;
+    assert_eq!(answers, "1,ok\n2,ok\n3,R003\n4,ok\n5,ok\n");
+    let before = server.stop().await.0;
+
+    let server = Server::start_with(database.clone(), Limits::default(), ()).await;
+    let answers = server.exchange(&first).await;
+    assert_eq!(answers, "1,R005\n2,R005\n3,R003\n4,R005\n5,R007\n");
+    assert_eq!(server.stop().await.0, before);
+
+    let server = Server::start_with(database, Limits::default(), ()).await;
+    let rest = format!("{HEADER}chargeback,2,4\ndeposit,1,5,1\n");
+    assert_eq!(server.exchange(rest).await, "1,ok\n2,ok\n");
+    let expected = accounts("1,4.5000,0.0000,4.5000,false\n2,0.0000,0.0000,0.0000,true\n");
+    assert_eq!(server.stop().await.0, expected);
+}
+
+#[tokio::test]
+async fn a_row_that_cannot_be_stored_is_never_confirmed() {
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    let server = Server::start_with(database.clone(), Limits::default(), ()).await;
+    server.stop().await;
+    let refuse_client_2 = "CREATE TRIGGER full BEFORE INSERT ON applied WHEN new.client = 2
+        BEGIN SELECT raise(ABORT, 'full'); END";
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection.execute_batch(refuse_client_2).unwrap();
+    drop(connection);
+
+    let server = Server::start_with(database, Limits::default(), ()).await;
+    let mut stream = server.connect().await;
+    let input = format!("{HEADER}deposit,1,1,1\n");
+    stream.write_all(input.as_bytes()).await.unwrap();
+    assert_eq!(read_line(&mut stream).await, "1,ok\n");
+    stream.write_all(b"deposit,2,2,1\n").await.unwrap();
+    assert_eq!(read_to_end(&mut stream).await, "");
+    // The server stops by itself, without accounts that are not on disk.
+    let outcome = timeout(PATIENCE, server.task).await.unwrap().unwrap();
+    assert!(matches!(outcome, Err(DatabaseError::Sqlite(_))));
+}
+
+#[tokio::test]
+async fn a_database_in_use_or_of_another_kind_is_refused() {
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    let server = Server::start_with(database.clone(), Limits::default(), ()).await;
+    server.exchange(format!("{HEADER}deposit,1,1,5\n")).await;
+    let second = Server::start_with(database.clone(), Limits::default(), ()).await;
+    let outcome = timeout(PATIENCE, second.task).await.unwrap().unwrap();
+    assert!(matches!(outcome, Err(DatabaseError::Sqlite(_))));
+    server.stop().await;
+
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection
+        .execute("UPDATE applied SET amount = 'x'", ())
+        .unwrap();
+    drop(connection);
+    let third = Server::start_with(database, Limits::default(), ()).await;
+    let outcome = timeout(PATIENCE, third.task).await.unwrap().unwrap();
+    assert!(matches!(outcome, Err(DatabaseError::Foreign)));
+}
+
+/// The program itself, in a process of its own.
+#[cfg(unix)]
+struct Program {
+    process: Child,
+    address: String,
+    errors: BufReader<ChildStderr>,
+}
+
+#[cfg(unix)]
+impl Program {
+    fn start(database: &Path) -> Self {
+        let mut process = Command::new(env!("CARGO_BIN_EXE_payments-server"))
+            .arg("127.0.0.1:0")
+            .arg(database)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut errors = BufReader::new(process.stderr.take().unwrap());
+        let mut started = String::new();
+        errors.read_line(&mut started).unwrap();
+        let address = started.trim().strip_prefix("listening on ").unwrap().into();
+        Self {
+            process,
+            address,
+            errors,
+        }
+    }
+
+    fn exchange(&self, input: &str) -> String {
+        let mut stream = std::net::TcpStream::connect(&self.address).unwrap();
+        std::io::Write::write_all(&mut stream, input.as_bytes()).unwrap();
+        stream.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut answers = String::new();
+        stream.read_to_string(&mut answers).unwrap();
+        answers
+    }
+
+    /// Asks the program to stop. Returns what it wrote to both outputs.
+    fn stop(mut self) -> (String, String) {
+        let id = self.process.id().to_string();
+        assert!(Command::new("kill").arg(id).status().unwrap().success());
+        let output = self.process.wait_with_output().unwrap();
+        assert!(output.status.success());
+        let mut errors = String::new();
+        self.errors.read_to_string(&mut errors).unwrap();
+        (String::from_utf8(output.stdout).unwrap(), errors)
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn the_program_prints_the_accounts_when_it_is_told_to_stop() {
-    let mut program = Command::new(env!("CARGO_BIN_EXE_payments-server"))
-        .arg("127.0.0.1:0")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut errors = BufReader::new(program.stderr.take().unwrap());
-    let mut started = String::new();
-    errors.read_line(&mut started).unwrap();
-    let address = started.trim().strip_prefix("listening on ").unwrap();
-
-    let mut stream = std::net::TcpStream::connect(address).unwrap();
+    let folder = TempDir::new().unwrap();
+    let program = Program::start(&folder.path().join("test.db"));
     let rows = "deposit,4711,818181,929.2929\nwithdrawal,4711,818182,636363\nsecret,1,2,3\n";
-    std::io::Write::write_all(&mut stream, format!("{HEADER}{rows}").as_bytes()).unwrap();
-    stream.shutdown(std::net::Shutdown::Write).unwrap();
-    let mut answers = String::new();
-    stream.read_to_string(&mut answers).unwrap();
+    let answers = program.exchange(&format!("{HEADER}{rows}"));
     assert_eq!(answers, "1,ok\n2,R003\n3,R001\n");
 
-    let stop = Command::new("kill").arg(program.id().to_string()).status();
-    assert!(stop.unwrap().success());
-    let output = program.wait_with_output().unwrap();
-    assert!(output.status.success());
-    let expected = accounts("4711,929.2929,0.0000,929.2929,false\n");
-    assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+    let (output, errors) = program.stop();
+    assert_eq!(output, accounts("4711,929.2929,0.0000,929.2929,false\n"));
     // Nothing a sender wrote may end up here.
-    let mut rest = String::new();
-    errors.read_to_string(&mut rest).unwrap();
-    assert_eq!(rest, "1 connections finished, 0 failed\n");
+    assert_eq!(errors, "1 connections finished, 0 failed\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_crash_loses_nothing_that_was_confirmed() {
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    let mut program = Program::start(&database);
+
+    // Each sender deposits 1 per row until the program is gone.
+    let senders: Vec<_> = (1..=8_u32)
+        .map(|client| {
+            let mut stream = std::net::TcpStream::connect(&program.address).unwrap();
+            let mut input = stream.try_clone().unwrap();
+            std::thread::spawn(move || {
+                let mut rows = HEADER.to_owned();
+                for tx in 0..100_000 {
+                    writeln!(rows, "deposit,{client},{},1", client * 1_000_000 + tx).unwrap();
+                }
+                std::io::Write::write_all(&mut input, rows.as_bytes()).ok();
+            });
+            std::thread::spawn(move || {
+                let mut answers = Vec::new();
+                stream.read_to_end(&mut answers).ok();
+                String::from_utf8(answers).unwrap().matches(",ok\n").count()
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(200));
+    program.process.kill().unwrap();
+    program.process.wait().unwrap();
+    let confirmed: Vec<usize> = senders.into_iter().map(|it| it.join().unwrap()).collect();
+    assert!(confirmed.iter().sum::<usize>() > 0, "nothing was confirmed");
+
+    let (output, _) = Program::start(&database).stop();
+    for (client, confirmed) in (1..).zip(confirmed) {
+        let prefix = format!("{client},");
+        let stored = output.lines().find_map(|line| {
+            let available = line.strip_prefix(&prefix)?.split('.').next()?;
+            available.parse::<usize>().ok()
+        });
+        assert!(stored.unwrap_or(0) >= confirmed, "client {client}");
+    }
 }

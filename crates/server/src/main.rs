@@ -1,11 +1,13 @@
 //! Runs the server until Ctrl-C or SIGTERM, then prints the accounts as CSV.
 //!
+//! The accounts are kept in a database, so the next start continues with them.
 //! Standard error never contains amounts, balances or ids.
 
 use std::{
     env,
     io::{self, Write},
     net::SocketAddr,
+    path::Path,
     process::ExitCode,
 };
 
@@ -18,16 +20,26 @@ use tokio::{
 /// Reachable from this machine only, because senders are not authenticated.
 const DEFAULT_ADDRESS: &str = "127.0.0.1:7878";
 
+/// Created in the current folder when it does not exist.
+const DEFAULT_DATABASE: &str = "payments.db";
+
 /// Connections that may wait to be accepted. Room for a burst of senders.
 const BACKLOG: u32 = 1024;
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let address = env::args().nth(1);
-    let Ok(address) = address.as_deref().unwrap_or(DEFAULT_ADDRESS).parse() else {
+    let mut arguments = env::args_os().skip(1);
+    let address = arguments
+        .next()
+        .map_or(Some(DEFAULT_ADDRESS.into()), |address| {
+            address.into_string().ok()
+        });
+    let database = arguments.next().unwrap_or_else(|| DEFAULT_DATABASE.into());
+    let (Some(Ok(address)), None) = (address.map(|address| address.parse()), arguments.next())
+    else {
         writeln!(
             io::stderr(),
-            "E001: expected an address such as {DEFAULT_ADDRESS}"
+            "E001: expected an address and a database file, such as {DEFAULT_ADDRESS} {DEFAULT_DATABASE}"
         )
         .ok();
         return ExitCode::from(2);
@@ -48,7 +60,14 @@ async fn main() -> ExitCode {
         writeln!(io::stderr(), "listening on {address}").ok();
     }
 
-    let outcome = server::run(listener, Limits::default(), stop).await;
+    let run = server::run(listener, Path::new(&database), Limits::default(), stop);
+    let outcome = match run.await {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            writeln!(io::stderr(), "E008: the database cannot be used: {error}").ok();
+            return ExitCode::FAILURE;
+        }
+    };
     writeln!(
         io::stderr(),
         "{} connections finished, {} failed",

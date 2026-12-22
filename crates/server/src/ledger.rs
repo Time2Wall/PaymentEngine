@@ -2,10 +2,18 @@
 
 use std::{
     collections::HashSet,
+    io,
+    path::Path,
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
 use engine::{Account, ClientId, Engine, Rejection, Transaction, TxId};
+use tokio::{
+    sync::{mpsc, oneshot},
+    task::{JoinHandle, spawn_blocking},
+};
+
+use crate::journal::{DatabaseError, Entry, Journal};
 
 /// More shards let more threads work at once, and shorten the pause when one
 /// shard's table of deposits grows.
@@ -15,9 +23,9 @@ const SHARDS: usize = 16;
 ///
 /// This works because a dispute must name the owner of its deposit, so no
 /// transaction ever needs two shards.
-#[derive(Default)]
 pub struct Ledger {
     shards: [Mutex<Shard>; SHARDS],
+    journal: mpsc::UnboundedSender<Entry>,
 }
 
 #[derive(Default)]
@@ -28,22 +36,59 @@ struct Shard {
     withdrawals: HashSet<TxId>,
 }
 
-impl Ledger {
-    /// Applies one transaction. Holds a lock only while calculating.
-    pub fn apply(&self, transaction: Transaction) -> Result<(), Rejection> {
-        let shard = usize::from(transaction.client().0) % SHARDS;
-        #[expect(clippy::indexing_slicing, reason = "a remainder is a valid index")]
-        let mut shard = lock(&self.shards[shard]);
-
+impl Shard {
+    fn apply(&mut self, transaction: Transaction) -> Result<(), Rejection> {
         let Transaction::Withdrawal { tx, .. } = transaction else {
-            return shard.engine.apply(transaction);
+            return self.engine.apply(transaction);
         };
-        if shard.withdrawals.contains(&tx) {
+        if self.withdrawals.contains(&tx) {
             return Err(Rejection::DuplicateTransaction);
         }
-        shard.engine.apply(transaction)?;
-        shard.withdrawals.insert(tx);
+        self.engine.apply(transaction)?;
+        self.withdrawals.insert(tx);
         Ok(())
+    }
+}
+
+impl Ledger {
+    /// Restores the accounts from the database, and starts the thread that writes
+    /// to it. The thread ends when the ledger is dropped, or when writing fails.
+    pub fn open(
+        database: &Path,
+    ) -> Result<(Self, JoinHandle<Result<(), DatabaseError>>), DatabaseError> {
+        let journal = Journal::open(database)?;
+        let (sender, entries) = mpsc::unbounded_channel();
+        let ledger = Self {
+            shards: Default::default(),
+            journal: sender,
+        };
+        journal.replay(|transaction| ledger.shard(transaction).apply(transaction))?;
+        Ok((ledger, spawn_blocking(|| journal.write(entries))))
+    }
+
+    /// Applies one transaction, of which `line` is the text. It is only safe on
+    /// disk after [`Ledger::saved`].
+    pub fn apply(&self, transaction: Transaction, line: &str) -> Result<(), Rejection> {
+        let mut shard = self.shard(transaction);
+        shard.apply(transaction)?;
+        // Sent before the lock is released, so one client's transactions are stored
+        // in the order they were applied. If writing has failed, `saved` reports it.
+        self.journal.send(Entry::Applied(line.to_owned())).ok();
+        Ok(())
+    }
+
+    /// Waits until everything applied so far is on disk. That includes what other
+    /// connections applied, because this connection's answers may depend on it.
+    pub async fn saved(&self) -> io::Result<()> {
+        let (done, saved) = oneshot::channel();
+        self.journal.send(Entry::Barrier(done)).ok();
+        saved.await.map_err(|_| io::ErrorKind::BrokenPipe.into())
+    }
+
+    fn shard(&self, transaction: Transaction) -> MutexGuard<'_, Shard> {
+        let shard = usize::from(transaction.client().0) % SHARDS;
+        #[expect(clippy::indexing_slicing, reason = "a remainder is a valid index")]
+        lock(&self.shards[shard])
     }
 
     /// A copy of all accounts, ordered by client.

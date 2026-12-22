@@ -31,3 +31,9 @@ A resolve returns the deposit to its normal state, so a new dispute is valid. A 
 A dispute, resolve or chargeback that names a client other than the owner of the transaction is ignored and counted as rejected.
 
 **Trade-off:** a partner's typing mistake is not corrected for them. Guessing the owner would let a record for one client freeze another client's money.
+
+## 6. The server confirms a payment only when it is saved
+
+A sender treats `ok` as final, so the server writes the payment to a SQLite database first. After a crash it starts with everything it had confirmed.
+
+**Trade-off:** every answer waits for the disk, and the server needs one more dependency. Saving many payments in one commit keeps the wait short. The command-line program stays in memory, because its input file is still there to run again.

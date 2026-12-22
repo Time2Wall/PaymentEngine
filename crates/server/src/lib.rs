@@ -1,10 +1,13 @@
-//! Takes transactions from many connections at once into one set of accounts.
+//! Takes transactions from many connections at once into one set of accounts, and
+//! keeps them in a database.
 
 mod connection;
+mod journal;
 mod ledger;
 
 use std::{
     io::{self, Write},
+    path::Path,
     sync::Arc,
     time::Duration,
 };
@@ -17,6 +20,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
+pub use crate::journal::DatabaseError;
 use crate::ledger::Ledger;
 
 /// What one sender, or all of them together, may use.
@@ -56,9 +60,21 @@ pub struct Outcome {
     pub failed: u64,
 }
 
-/// Serves connections until `stop` completes, then lets them finish.
-pub async fn run(listener: TcpListener, limits: Limits, stop: impl Future<Output = ()>) -> Outcome {
-    let ledger = Arc::new(Ledger::default());
+/// Restores the accounts from `database`, serves connections until `stop`
+/// completes, and then lets them finish.
+///
+/// # Errors
+///
+/// Returns the error when the database cannot be used. The server stops at once,
+/// because it could no longer keep what it promises.
+pub async fn run(
+    listener: TcpListener,
+    database: &Path,
+    limits: Limits,
+    stop: impl Future<Output = ()>,
+) -> Result<Outcome, DatabaseError> {
+    let (ledger, mut writer) = Ledger::open(database)?;
+    let ledger = Arc::new(ledger);
     let (stop_connections, stopping) = watch::channel(false);
     let mut connections = JoinSet::new();
     let mut outcome = Outcome {
@@ -72,6 +88,9 @@ pub async fn run(listener: TcpListener, limits: Limits, stop: impl Future<Output
     loop {
         tokio::select! {
             () = &mut stop => break,
+            written = &mut writer => {
+                return Err(written.map_or(None, Result::err).unwrap_or(DatabaseError::Stopped));
+            }
             accepted = listener.accept(), if connections.len() < limits.connections => {
                 match accepted {
                     Ok((stream, _)) => {
@@ -104,7 +123,10 @@ pub async fn run(listener: TcpListener, limits: Limits, stop: impl Future<Output
         connections.shutdown().await;
     }
     outcome.accounts = ledger.accounts();
-    outcome
+    // Without the ledger, the writer stores what is left and ends.
+    drop(ledger);
+    writer.await.unwrap_or(Err(DatabaseError::Stopped))?;
+    Ok(outcome)
 }
 
 async fn serve(

@@ -35,7 +35,7 @@ pub async fn serve(
     loop {
         // Answer in batches, but never make the sender wait for an answer.
         if !input.buffer().contains(&b'\n') {
-            send(&mut output, &mut replies, limits).await?;
+            send(&mut output, &mut replies, ledger, limits).await?;
         }
 
         line.clear();
@@ -77,7 +77,7 @@ pub async fn serve(
         // The connection may have broken in the middle of an amount, so a last
         // line without its end is never applied.
         let outcome = if complete {
-            wire::parse_row(fields).and_then(|transaction| Ok(ledger.apply(transaction)?))
+            wire::parse_row(fields).and_then(|transaction| Ok(ledger.apply(transaction, text)?))
         } else {
             Err(RowError::Unreadable)
         };
@@ -88,7 +88,7 @@ pub async fn serve(
     if let Some(code) = refused {
         replies.extend_from_slice(format!("{code}\n").as_bytes());
     }
-    send(&mut output, &mut replies, limits).await?;
+    send(&mut output, &mut replies, ledger, limits).await?;
     output.shutdown().await?;
     // Closing with unread input would reset the connection, and the sender could
     // lose answers that are still on their way. Read on for a moment instead.
@@ -99,12 +99,18 @@ pub async fn serve(
     refused.map_or(Ok(()), |_| Err(io::ErrorKind::InvalidData.into()))
 }
 
-/// Sends the waiting replies. A sender that does not read them is given up on.
+/// Sends the waiting replies, once what they promise is on disk. A sender that does
+/// not read them is given up on.
 async fn send(
     output: &mut WriteHalf<'_>,
     replies: &mut Vec<u8>,
+    ledger: &Ledger,
     limits: &Limits,
 ) -> io::Result<()> {
+    if replies.is_empty() {
+        return Ok(());
+    }
+    ledger.saved().await?;
     timeout(limits.idle, output.write_all(replies)).await??;
     replies.clear();
     Ok(())
