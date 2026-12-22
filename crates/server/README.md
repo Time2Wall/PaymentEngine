@@ -35,7 +35,7 @@ The database is a single table, `applied`, with one row for every transaction th
 - **Saved means on disk.** Every commit waits for the disk (`synchronous = FULL`), so `ok` survives a power cut as well as a crash.
 - **One commit serves many rows.** While the disk is busy, new rows wait and then share the next commit.
 - **If saving fails, the server stops.** Rows it could not save are never confirmed, and it prints no accounts.
-- **It contains payment data.** The server creates the file so that only its user can read it (on Unix). A file that already exists keeps its permissions.
+- **It contains payment data.** The server creates the file so that only its user can read it (on Unix). A file that already exists keeps its permissions. The accounts printed at the end are payment data too, and the file they are redirected to gets your shell's usual permissions.
 - **Copy it only after a clean stop.** While the server runs, and after a crash, the newest payments are in a second file whose name ends in `-wal`. After a crash, start and stop the server once before copying, or keep both files together.
 - **Only applied rows are stored.** An account that never had one, because its first withdrawal was refused, is not there after a restart.
 
@@ -49,7 +49,7 @@ The server prints these on standard error, which never contains amounts, balance
 | E004 | the accounts cannot be written |
 | E006 | the server cannot start, for example because the port is in use |
 | E007 | connections have to wait, usually for too few file descriptors |
-| E008 | the database cannot be used, for example because the disk is full or another server has it open |
+| E008 | the database cannot be used, for example because the disk is full or another program has it open. If two servers start at the same moment, both can stop with this code; start one again |
 
 After E001 the exit code is 2, and after E004, E006 or E008 it is 1. E007 does not stop the server.
 

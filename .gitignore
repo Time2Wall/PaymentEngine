@@ -28,4 +28,4 @@ rustc-ice-*.txt
 
 # Payment data that the server and the commands in the README write
 payments.db*
-/accounts.csv
+accounts.csv
