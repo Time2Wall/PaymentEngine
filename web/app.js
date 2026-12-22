@@ -127,6 +127,9 @@ function render() {
   $("accounts").replaceChildren(...accounts.map((account) => renderAccount(account, scale)));
 }
 
+// Until the engine is ready, the page keeps its loading message and ignores the form.
+await init();
+
 $("step").onclick = () => {
   step();
   render();
@@ -148,5 +151,4 @@ for (const name of Object.keys(EXAMPLES)) {
   button.onclick = () => load(name);
   $("scenarios").append(button);
 }
-await init();
 load(Object.keys(EXAMPLES)[0]);
