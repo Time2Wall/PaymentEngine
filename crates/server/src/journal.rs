@@ -35,13 +35,19 @@ const TABLES: &str = "
         connection INTEGER,
         address TEXT
     ) STRICT;
-    CREATE TRIGGER IF NOT EXISTS answers_stay BEFORE UPDATE ON answers
+    CREATE TRIGGER IF NOT EXISTS answers_no_update BEFORE UPDATE ON answers
         BEGIN SELECT raise(ABORT, 'records stay as they are'); END;
-    CREATE TRIGGER IF NOT EXISTS answers_remain BEFORE DELETE ON answers
+    CREATE TRIGGER IF NOT EXISTS answers_no_delete BEFORE DELETE ON answers
         BEGIN SELECT raise(ABORT, 'records stay as they are'); END;
-    CREATE TRIGGER IF NOT EXISTS events_stay BEFORE UPDATE ON events
+    CREATE TRIGGER IF NOT EXISTS answers_no_replace BEFORE INSERT ON answers
+        WHEN EXISTS (SELECT 1 FROM answers WHERE position = new.position)
         BEGIN SELECT raise(ABORT, 'records stay as they are'); END;
-    CREATE TRIGGER IF NOT EXISTS events_remain BEFORE DELETE ON events
+    CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
+        BEGIN SELECT raise(ABORT, 'records stay as they are'); END;
+    CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
+        BEGIN SELECT raise(ABORT, 'records stay as they are'); END;
+    CREATE TRIGGER IF NOT EXISTS events_no_replace BEFORE INSERT ON events
+        WHEN EXISTS (SELECT 1 FROM events WHERE position = new.position)
         BEGIN SELECT raise(ABORT, 'records stay as they are'); END;";
 
 /// Reads in the order of the primary key, so nothing has to be sorted.
@@ -169,15 +175,16 @@ impl Journal {
         let mut waiting = Vec::new();
         while let Some(first) = entries.blocking_recv() {
             let batch = self.0.transaction()?;
-            let mut answer = batch.prepare(
+            let mut insert_answer = batch.prepare(
                 "INSERT INTO answers (at, connection, answer, type, client, tx, amount)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6,
                      CASE WHEN ?4 IN ('deposit', 'withdrawal') THEN ?7 END)",
             )?;
-            let mut happen = batch.prepare(
+            let mut insert_event = batch.prepare(
                 "INSERT INTO events (at, event, connection, address) VALUES (?1, ?2, ?3, ?4)",
             )?;
-            // This ends, because connections stop sending until their barrier opens.
+            // This ends, because connections stop sending until their barrier opens, and
+            // each address may only connect so often.
             let mut next = Some(first);
             while let Some(entry) = next {
                 match entry {
@@ -185,14 +192,14 @@ impl Journal {
                         at,
                         connection,
                         row,
-                        answer: code,
+                        answer,
                     } => {
                         let mut fields = row.iter().flat_map(|row| row.split(',')).map(str::trim);
                         let mut field = || fields.next();
-                        answer.execute((
+                        insert_answer.execute((
                             milliseconds(at),
                             connection,
-                            code,
+                            answer,
                             field(),
                             field(),
                             field(),
@@ -206,13 +213,13 @@ impl Journal {
                         address,
                     } => {
                         let address = address.map(|address| address.to_string());
-                        happen.execute((milliseconds(at), event, connection, address))?;
+                        insert_event.execute((milliseconds(at), event, connection, address))?;
                     }
                     Entry::Barrier(done) => waiting.push(done),
                 }
                 next = entries.try_recv().ok();
             }
-            drop((answer, happen));
+            drop((insert_answer, insert_event));
             batch.commit()?;
             for done in waiting.drain(..) {
                 // The connection may be gone. Its rows are stored all the same.

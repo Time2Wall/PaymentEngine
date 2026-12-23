@@ -20,18 +20,14 @@ use wire::RowError;
 use crate::{error::FatalError, report::Report};
 
 fn main() -> ExitCode {
-    // A closed standard error must not turn a good run into a failed one, so
-    // problems with writing to it are ignored here and below.
-    match run() {
-        Ok(report) => {
-            write!(io::stderr(), "{report}").ok();
-            ExitCode::SUCCESS
-        }
-        Err(error) => {
-            writeln!(io::stderr(), "{}: {error}", error.code()).ok();
-            error.exit_code()
-        }
-    }
+    let (log, status) = match run() {
+        Ok(report) => (report.to_string(), ExitCode::SUCCESS),
+        Err(error) => (format!("{}: {error}\n", error.code()), error.exit_code()),
+    };
+    // A closed standard error must not turn a good run into a failed one.
+    #[expect(clippy::disallowed_methods, reason = "the only place that logs")]
+    io::stderr().write_all(log.as_bytes()).ok();
+    status
 }
 
 fn run() -> Result<Report, FatalError> {

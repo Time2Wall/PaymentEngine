@@ -71,7 +71,7 @@ pub async fn serve(
 
         let mut wait = sender.next(limits.address_rate);
         if let Ok(transaction) = transaction {
-            wait = wait.max(ledger.pace(transaction, limits.client_rate));
+            wait = wait.max(ledger.pace(number, transaction, limits.client_rate));
         }
         if !wait.is_zero() {
             send(&mut output, &mut replies, ledger, &limits).await?;

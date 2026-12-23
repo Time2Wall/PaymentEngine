@@ -86,11 +86,16 @@ impl Ledger {
         Ok((ledger, spawn_blocking(|| journal.write(entries))))
     }
 
-    /// Counts one row of this client, and returns how long it has to wait.
-    pub fn pace(&self, transaction: Transaction, rows_per_second: u32) -> Duration {
+    /// Counts one row of this client, and returns how long it has to wait. A row that
+    /// will be refused as `R009` does not count, because it would slow the newer
+    /// connection down.
+    pub fn pace(&self, connection: i64, transaction: Transaction, per_second: u32) -> Duration {
         let mut shard = self.shard(transaction);
         let client = shard.clients.entry(transaction.client()).or_default();
-        client.pace.next(rows_per_second)
+        if connection < client.connection {
+            return Duration::ZERO;
+        }
+        client.pace.next(per_second)
     }
 
     /// Applies one transaction, of which `line` is the text, and returns its answer.

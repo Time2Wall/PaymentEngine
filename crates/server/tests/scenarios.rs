@@ -366,6 +366,7 @@ async fn a_business_day_on_three_servers() {
         .unwrap();
     let errors = String::from_utf8(program.stderr).unwrap();
     assert!(program.status.success(), "{errors}");
+    common::log::check(&errors);
     let output = String::from_utf8(program.stdout).unwrap();
     assert_eq!(output, accounts(&clients));
 }

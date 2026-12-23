@@ -1,17 +1,11 @@
 //! Runs the server until Ctrl-C or SIGTERM, then prints the accounts as CSV.
 //!
 //! The accounts are kept in a database, so the next start continues with them.
-//! Standard error never contains amounts, balances or ids.
+//! `log.rs` holds everything it can write to standard error.
 
-use std::{
-    env,
-    io::{self, Write},
-    net::SocketAddr,
-    path::Path,
-    process::ExitCode,
-};
+use std::{env, io, net::SocketAddr, path::Path, process::ExitCode};
 
-use server::Limits;
+use server::{Limits, Message, log};
 use tokio::{
     net::{TcpListener, TcpSocket},
     signal,
@@ -34,52 +28,32 @@ async fn main() -> ExitCode {
     let database = arguments.next().unwrap_or_else(|| DEFAULT_DATABASE.into());
     let (Some(Ok(address)), None) = (address.map(|address| address.parse()), arguments.next())
     else {
-        writeln!(
-            io::stderr(),
-            "E001: expected an address and a database file, such as {DEFAULT_ADDRESS} {DEFAULT_DATABASE}"
-        )
-        .ok();
+        log(&Message::Usage);
         return ExitCode::from(2);
     };
     let limits = Limits::default();
     let (listener, stop) = match (listen(address, limits.connections), stop_signal()) {
         (Ok(listener), Ok(stop)) => (listener, stop),
         (Err(error), _) | (_, Err(error)) => {
-            writeln!(
-                io::stderr(),
-                "E006: the server cannot start: {}",
-                error.kind()
-            )
-            .ok();
+            log(&Message::Start(error.kind()));
             return ExitCode::FAILURE;
         }
     };
     if let Ok(address) = listener.local_addr() {
-        writeln!(io::stderr(), "listening on {address}").ok();
+        log(&Message::Listening(address));
     }
 
     let run = server::run(listener, Path::new(&database), limits, stop);
     let outcome = match run.await {
         Ok(outcome) => outcome,
         Err(error) => {
-            writeln!(io::stderr(), "E008: the database cannot be used: {error}").ok();
+            log(&Message::Database(error));
             return ExitCode::FAILURE;
         }
     };
-    writeln!(
-        io::stderr(),
-        "{} connections finished, {} failed",
-        outcome.finished,
-        outcome.failed
-    )
-    .ok();
+    log(&Message::Finished(outcome.finished, outcome.failed));
     if let Err(error) = wire::write_accounts(io::stdout().lock(), outcome.accounts) {
-        writeln!(
-            io::stderr(),
-            "E004: the output cannot be written: {}",
-            error.kind()
-        )
-        .ok();
+        log(&Message::Output(error.kind()));
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS

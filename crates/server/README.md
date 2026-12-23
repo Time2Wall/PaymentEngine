@@ -18,7 +18,7 @@ deposit,1,1,5            1,ok
 withdrawal,1,2,9         2,R003
 ```
 
-The R codes are the ones in the [main README](../../README.md#errors), and `R009`, which only the server uses. Blank lines are not counted. Three codes end the connection: `E003` for a wrong header, `E005` for a line that is too long, and `E009` when your address already has as many connections as it may.
+The R codes are the ones in the [main README](../../README.md#errors), and `R009`, which only the server uses. Blank lines are not counted. Three codes end the connection: `E003` for a wrong header, `E005` for a line that is too long, and `E009` when your address has too many connections or opens them too quickly. Then wait a moment and try again. Places held by connections that broke without a word become free after a minute.
 
 What a sender needs to know:
 
@@ -28,7 +28,7 @@ What a sender needs to know:
 - **Send payments only after the first answer.** Newer means connected later. If a connection breaks before it has answered anything, the server may see it only after the next one. To rule that out, start with a row that changes nothing, such as `bad`, and wait for its answer `1,R001`.
 - **Send again to the same server.** Another server has not seen the first attempt and would apply the row a second time.
 - **Wait for each answer if the order matters.** A refused row is not remembered, so it can succeed when it is sent again. If later rows were already on their way, the balances can then differ from what the file order would give.
-- **Send one client's rows over one connection at a time.** The others get `R009`. Many clients can share a connection.
+- **Send one client's rows over one connection at a time.** The others get `R009`. Many clients can share a connection, but a client above its rate slows down everyone on it, so give a very busy client its own.
 - **End every row with a line break.** A last row without one is refused with `R001`, because it may have been cut off in the middle of an amount.
 
 ## Database
@@ -38,7 +38,7 @@ The database has two tables, and both only ever grow:
 | Table | One record for | Holds |
 |---|---|---|
 | `answers` | every answered row, also a refused one | time, connection, type, client, tx, amount, and the answer |
-| `events` | every start and stop of the server, and every connection that was opened, refused, finished or failed | time, connection, address |
+| `events` | every start and stop of the server, and every connection that was opened, finished, failed or refused because its address had too many | time, event, connection, address |
 
 The tables hold no balances: at the start, the server applies all rows with the answer `ok` again. Half a million rows take about half a second, and senders wait until it is done.
 
@@ -65,9 +65,9 @@ sqlite3 -header payments.db "
 Stop the server first, because it keeps the file to itself.
 
 - **Every answer is recorded before it is sent**, in the same commit as the payment.
-- **Records stay as they are.** The database refuses to change or delete one. That stops mistakes, but not a person who may write to the file.
+- **Records stay as they are.** The database refuses to change, replace or delete one. That stops mistakes, but not a person who may write to the file.
 - **Unreadable rows are recorded without their text.** It could contain anything. This is also why `R001` and `R002` have no client or id.
-- **A connection without an end** was cut off when the server stopped. A start without a stop before it means that the server crashed.
+- **A connection without an end** was cut off when the server stopped. Except for the first, a start without a stop before it means that the server crashed or could not save.
 - **Finding one client reads the whole table.** That takes about 0.1 seconds for a million rows. An index would answer faster, but every payment would have to wait for it.
 
 ## Errors
@@ -90,6 +90,7 @@ After E001 the exit code is 2, and after E004, E006 or E008 it is 1. E007 does n
 |---|---|---|
 | Connections | 10,000 | More wait in the operating system's queue, as far as it allows (`net.core.somaxconn` on Linux). |
 | Connections from one address | 1,000 | One machine must not take every place. More are refused with `E009`. |
+| New connections from one address | 1,000 a second | Each one leaves two records. More are refused with `E009` and not recorded, so nobody can fill the disk by connecting. |
 | Lines from one address | 20,000 a second | About a tenth of what the server can do on 4 cores. All connections of the address share it. |
 | Rows for one client | 1,000 a second | Far more than one client's payments need. |
 | Line | 1,024 bytes | Far more than a valid row needs. |
@@ -97,7 +98,7 @@ After E001 the exit code is 2, and after E004, E006 or E008 it is 1. E007 does n
 | Time to read the last answers when the server closes a connection | 3 seconds | Closing at once could lose answers that are still on their way. |
 | Time to finish when the server stops | 8 seconds | After that the remaining connections are closed. A slow disk can add to it, because the last payments are still saved. If the disk never answers, only a forced kill ends the server. That is safe: rows it could not save were never confirmed. |
 
-The two rates refuse nothing. Whoever is faster gets a second's worth free, and then the server reads that connection more slowly. So no payment is lost and the order stays. Connecting again does not reset a rate. An IPv6 network of the usual size (/64) counts as one address.
+The rates for lines and rows refuse nothing. Whoever is faster gets a second's worth free, and then the server reads that connection more slowly. So no payment is lost and the order stays. Connecting again does not reset a rate. An IPv6 network of the usual size (/64) counts as one address.
 
 Every connection needs a file descriptor. If the system allows fewer than you need, raise the limit first, for example with `ulimit -n 20000`. The server says so once, with `E007`, when connections have to wait for that reason.
 
@@ -111,12 +112,12 @@ printf 'type,client,tx,amount\nbad\n' | nc -N 127.0.0.1 7878
 
 ## What it does not do
 
-- **It does not know who is sending.** There is no login and no encryption, so anyone who can connect can send for any client, and take over from the connection that did. It listens on this machine only unless told otherwise.
+- **It does not know who is sending.** There is no login and no encryption, so anyone who can connect can send for any client, take over from the connection that did, or slow that client down. It listens on this machine only unless told otherwise.
 - **It does not log single rows.** They are payment data, so they are only in the database.
 - **It does not stop many machines together.** The limits hold for each address, so ten of them can still take all 10,000 places. Everyone behind one shared address also shares its limits.
 - **It does not check that ids are unique.** Only a repeat of the same kind of row for the same client is sure to be noticed. The input guarantees unique ids.
 - **It runs once per database.** A second server on the same file stops with `E008`, because each server keeps its balances in memory. To use several servers, give each its own database and always send a client to the same server.
-- **It never forgets.** Its memory grows with every deposit and withdrawal, and its database and start time with every answered row. One machine at its limit can add about 50 MB of records a minute.
+- **It never forgets.** Its memory grows with every deposit and withdrawal, and its database and start time with every answered row. One machine at its limits usually adds about 50 MB of records a minute, and up to about 150 MB if it tries to.
 
 ## Playing real use
 

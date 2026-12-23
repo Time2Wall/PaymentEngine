@@ -408,6 +408,65 @@ async fn an_address_gets_only_its_share_of_the_connections() {
 }
 
 #[tokio::test]
+async fn an_address_may_connect_only_so_often() {
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    let limits = Limits {
+        connection_rate: 20,
+        ..Limits::default()
+    };
+    let server = Server::start_with(database.clone(), limits, ()).await;
+    let mut refused = 0;
+    for _ in 0..200 {
+        if knock(&server).await == "E009\n" {
+            refused += 1;
+        }
+    }
+    assert!(refused >= 100, "{refused}");
+    // Trying too often does not lock anyone out.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let answer = server.exchange(format!("{HEADER}deposit,1,1,5\n")).await;
+    assert_eq!(answer, "1,ok\n");
+    server.stop().await;
+
+    // Whoever knocks too often cannot fill the disk with records.
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    let count = "SELECT count(*) FROM events WHERE event = 'refused'";
+    let recorded: i64 = connection.query_row(count, (), |row| row.get(0)).unwrap();
+    assert_eq!(recorded, 0);
+}
+
+/// Connects, sends nothing and returns what the server says.
+async fn knock(server: &Server) -> String {
+    let mut stream = server.connect().await;
+    stream.shutdown().await.unwrap();
+    read_to_end(&mut stream).await
+}
+
+#[tokio::test]
+async fn an_older_connection_does_not_use_up_the_rate_of_the_newer_one() {
+    let server = Server::start(Limits {
+        client_rate: 100,
+        ..Limits::default()
+    })
+    .await;
+    let mut old = server.connect().await;
+    let mut new = server.connect().await;
+    let first = format!("{HEADER}deposit,1,1,1\n");
+    new.write_all(first.as_bytes()).await.unwrap();
+    assert_eq!(read_line(&mut new).await, "1,ok\n");
+    let flood = format!("{HEADER}{}", "dispute,1,1,\n".repeat(1_000));
+    old.write_all(flood.as_bytes()).await.unwrap();
+    old.shutdown().await.unwrap();
+    let answers = read_to_end(&mut old).await;
+    assert_eq!(answers.matches(",R009\n").count(), 1_000);
+    let start = Instant::now();
+    new.write_all(b"deposit,1,2,1\n").await.unwrap();
+    assert_eq!(read_line(&mut new).await, "2,ok\n");
+    assert!(start.elapsed() < Duration::from_secs(1));
+}
+
+#[tokio::test]
 async fn a_client_above_its_rate_waits_and_loses_nothing() {
     let server = Server::start(Limits {
         client_rate: 100,
@@ -617,6 +676,8 @@ async fn every_answer_and_every_connection_leaves_a_record_that_stays() {
         "DELETE FROM answers",
         "UPDATE events SET address = NULL",
         "DELETE FROM events",
+        "INSERT OR REPLACE INTO answers (position, at, connection, answer) VALUES (1, 0, 0, 'ok')",
+        "INSERT OR REPLACE INTO events (position, at, event) VALUES (1, 0, 'started')",
     ] {
         let error = connection.execute(change, ()).unwrap_err().to_string();
         assert_eq!(error, "records stay as they are", "{change}");
@@ -637,7 +698,7 @@ async fn a_database_in_use_or_of_another_kind_is_refused() {
 
     let connection = rusqlite::Connection::open(&database).unwrap();
     connection
-        .execute_batch("DROP TRIGGER answers_stay; UPDATE answers SET amount = 'x'")
+        .execute_batch("DROP TRIGGER answers_no_update; UPDATE answers SET amount = 'x'")
         .unwrap();
     drop(connection);
     // An earlier version kept its payments in another table.
@@ -778,6 +839,18 @@ fn a_failed_start_says_why() {
     let (error, status) = run(&["127.0.0.1:0".as_ref(), missing.as_ref()]);
     assert!(
         error.starts_with("E008: ") && !error.contains("missing"),
+        "{error}"
+    );
+    assert_eq!(status, 1);
+    let other = folder.path().join("other.db");
+    let connection = rusqlite::Connection::open(&other).unwrap();
+    connection
+        .execute_batch("CREATE TABLE other (id INTEGER)")
+        .unwrap();
+    drop(connection);
+    let (error, status) = run(&["127.0.0.1:0".as_ref(), other.as_ref()]);
+    assert!(
+        error.starts_with("E008: ") && !error.contains("other"),
         "{error}"
     );
     assert_eq!(status, 1);

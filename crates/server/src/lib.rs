@@ -4,10 +4,12 @@
 mod connection;
 mod journal;
 mod ledger;
+mod log;
 mod pace;
 
 use std::{
     io::{self, Write},
+    net::SocketAddr,
     path::Path,
     sync::Arc,
     time::Duration,
@@ -15,22 +17,30 @@ use std::{
 
 use engine::{Account, ClientId};
 use tokio::{
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     sync::watch,
     task::{JoinError, JoinSet},
     time::{sleep, timeout},
 };
 
-pub use crate::journal::DatabaseError;
-use crate::{ledger::Ledger, pace::Senders};
+pub use crate::{
+    journal::DatabaseError,
+    log::{Message, log},
+};
+use crate::{
+    ledger::Ledger,
+    pace::{Refused, Sender, Senders},
+};
 
-/// What one sender, or all of them together, may use.
+/// What one sender, or all of them together, may use. A rate of 0 means no limit.
 #[derive(Clone, Copy)]
 pub struct Limits {
     /// Open connections. More wait in the operating system's queue.
     pub connections: usize,
     /// Open connections from one address. More are refused.
     pub connections_per_address: usize,
+    /// New connections a second from one address. More are refused.
+    pub connection_rate: u32,
     /// Lines a second from one address, over all its connections. Above this rate the
     /// server reads more slowly, and nothing is refused.
     pub address_rate: u32,
@@ -51,6 +61,7 @@ impl Default for Limits {
         Self {
             connections: 10_000,
             connections_per_address: 1_000,
+            connection_rate: 1_000,
             address_rate: 20_000,
             client_rate: 1_000,
             line_length: 1024,
@@ -112,29 +123,21 @@ pub async fn run(
                         if senders.len() > connections.len().saturating_mul(2) {
                             senders.forget_idle();
                         }
-                        let Some(sender) = senders.connect(address.ip(), limits.connections_per_address) else {
-                            stream.into_std().and_then(|mut stream| stream.write_all(b"E009\n")).ok();
-                            ledger.record("refused".into(), None, Some(address.ip()));
+                        let Some(sender) = admit(&mut senders, address, &ledger, &limits) else {
+                            stream.into_std().and_then(|mut it| it.write_all(b"E009\n")).ok();
                             outcome.failed = outcome.failed.saturating_add(1);
                             continue;
                         };
                         // The system hands them over in the order they were established.
                         number = number.saturating_add(1);
                         ledger.record("opened".into(), Some(number), Some(address.ip()));
-                        let (ledger, stopping) = (Arc::clone(&ledger), stopping.clone());
-                        connections.spawn(async move {
-                            let ended = connection::serve(stream, number, sender, &ledger, limits, stopping).await;
-                            let event = match &ended {
-                                Ok(()) => "finished".into(),
-                                Err(error) => format!("failed: {}", error.kind()),
-                            };
-                            ledger.record(event, Some(number), None);
-                            ended
-                        });
+                        let ledger = Arc::clone(&ledger);
+                        let stopping = stopping.clone();
+                        connections.spawn(serve(stream, number, sender, ledger, limits, stopping));
                     }
                     Err(error) => {
                         if !warned {
-                            writeln!(io::stderr(), "E007: some connections have to wait: {error}").ok();
+                            log(&Message::Accept(error));
                             warned = true;
                         }
                         // Usually too many open files. Connections that end free some.
@@ -164,6 +167,44 @@ pub async fn run(
     drop(ledger);
     writer.await.unwrap_or(Err(DatabaseError::Stopped))?;
     Ok(outcome)
+}
+
+/// Decides whether one more connection from this address is fair to the others.
+fn admit(
+    senders: &mut Senders,
+    address: SocketAddr,
+    ledger: &Ledger,
+    limits: &Limits,
+) -> Option<Sender> {
+    let address = address.ip();
+    let (connections, rate) = (limits.connections_per_address, limits.connection_rate);
+    match senders.connect(address, connections, rate) {
+        Ok(sender) => Some(sender),
+        Err(Refused::TooMany) => {
+            ledger.record("refused".into(), None, Some(address));
+            None
+        }
+        // Not recorded, or someone could fill the disk by knocking.
+        Err(Refused::TooOften) => None,
+    }
+}
+
+/// Serves one connection and records how it ended.
+async fn serve(
+    stream: TcpStream,
+    number: i64,
+    sender: Sender,
+    ledger: Arc<Ledger>,
+    limits: Limits,
+    stopping: watch::Receiver<bool>,
+) -> io::Result<()> {
+    let ended = connection::serve(stream, number, sender, &ledger, limits, stopping).await;
+    let event = match &ended {
+        Ok(()) => "finished".into(),
+        Err(error) => format!("failed: {}", error.kind()),
+    };
+    ledger.record(event, Some(number), None);
+    ended
 }
 
 impl Outcome {

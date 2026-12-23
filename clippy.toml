@@ -1,2 +1,5 @@
 allow-expect-in-tests = true
 allow-unwrap-in-tests = true
+disallowed-methods = [
+    { path = "std::io::stderr", reason = "logs must not hold payment data, so each program writes them in one place" },
+]

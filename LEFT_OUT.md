@@ -8,7 +8,7 @@ The server was built for one machine and for senders that can be trusted. These 
 
 **Why:** two servers must never accept payments for the same client at once. Making sure of that needs a third party that decides who is in charge, which is a larger system than the one it would protect.
 
-**To add it:** copy the database to a second machine as it is written, and let a person or a service manager start the second server only after the first has stopped for certain.
+**To add it:** copy the database to a second machine as it is written (see below), and let a person or a service manager start the second server only after the first has stopped for certain.
 
 ## A second copy of the database
 
@@ -16,7 +16,7 @@ The server was built for one machine and for senders that can be trusted. These 
 
 **Why:** it belongs to the machine and not to the program, for example as a mirrored disk or a copy of the file made after a stop.
 
-**To add it:** send the write-ahead log of SQLite to another machine. Tools for that exist. The last moments before a failure could still be missing, unless every answer also waits for the second machine.
+**To add it:** send the write-ahead log of SQLite to another machine. Tools for that exist, but they open the database while the server runs. The server now locks the file for itself, which also keeps a second server away, so another guard has to take over that job first. The last moments before a failure could still be missing, unless every answer also waits for the second machine.
 
 ## Login
 
@@ -32,7 +32,7 @@ The server was built for one machine and for senders that can be trusted. These 
 
 **Why:** on one machine nothing leaves it. Certificates have to be issued and renewed, which only makes sense for a real installation.
 
-**To add it:** put a TLS proxy in front of the server. It must run on the same machine, and the server would then see every sender under one address, so the limits for each address have to move to the proxy. For the file, use an encrypted disk.
+**To add it:** put a TLS proxy in front of the server. It must run on the same machine, and the server would then see every sender under one address, so the limits for each address have to move to the proxy and be raised in the server's code. For the file, use an encrypted disk.
 
 ## Proof that nobody changed the records
 

@@ -1,7 +1,7 @@
-//! Every line that a program may write to standard error.
+//! Every line that the tests expect on standard error.
 //!
-//! All tests check what they see against this list, so a new message fails the
-//! build until someone has added it here and made sure that it holds no payment data.
+//! The tests that run a program check its log against this list, so a new message fails
+//! the build until someone has added it here and made sure that it holds no payment data.
 
 /// `#` stands for a whole number. The comments say what each number counts.
 const ALLOWED: &[&str] = &[
@@ -29,6 +29,7 @@ const ALLOWED: &[&str] = &[
     "E#: some connections have to wait: Too many open files (os error #)",
     "E#: the database cannot be used: Error code #: database is locked",
     "E#: the database cannot be used: Error code #: unable to open database file",
+    "E#: the database cannot be used: it holds something this program did not write",
 ];
 
 /// Fails when a line is not on the list.
