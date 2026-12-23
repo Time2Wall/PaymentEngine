@@ -74,6 +74,8 @@ If the disk does not get anything done for 30 seconds, the server ends with `E00
 
 A short outage is better than wrong balances. A panic is a mistake in the program, and the thread may have stopped halfway, for example with a payment applied but not recorded. So the whole program ends at once. Its next start restores every payment it had confirmed. Senders repeat the rows that got no answer, as after any other crash.
 
-The alternative was to end only the connection that met the mistake and to keep using the data behind its lock. In a test with a panic made on purpose, that server confirmed a withdrawal of money it had never recorded, and then refused its own database at the next start.
+The alternative was to end only the connection that met the mistake and to keep using the data behind its lock. In a test with a panic made on purpose, that server confirmed a withdrawal of money it had never recorded, and then refused its own database at the next start. With the same panic, the server now ends and starts again with the right balance.
+
+The setting is `panic = "abort"` in `Cargo.toml`, and the server does not compile without it.
 
 **Trade-off:** one mistake disconnects everyone, not only the sender who met it, and no accounts are printed. As in decision 11, a service manager has to start the server again. If the same row causes the panic every time, the server ends each time that row is sent, until the mistake is fixed. No such row is known.

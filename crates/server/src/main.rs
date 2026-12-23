@@ -18,6 +18,10 @@ use tokio::{
     sync::oneshot,
 };
 
+// Tests of the program itself always unwind, so only the real one is checked.
+#[cfg(not(any(test, panic = "abort")))]
+compile_error!("a panic must end the whole server, see decision 12 in DECISIONS.md");
+
 /// Reachable from this machine only, because senders are not authenticated.
 const DEFAULT_ADDRESS: &str = "127.0.0.1:7878";
 
