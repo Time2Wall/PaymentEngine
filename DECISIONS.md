@@ -1,6 +1,6 @@
 # Decisions
 
-Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why. The first five are business rules, the other five are about the server.
+Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why. The first five are business rules, the other six are about the server.
 
 ## 1. Only deposits can be disputed
 
@@ -63,3 +63,9 @@ A sender opens a connection and sends the same rows as in a file. The server and
 **Trade-off:** the protocol is our own. Every sender has to write a client that follows the [rules for sending again](crates/server/README.md#protocol), and common tools for web services do not understand it. The header is fixed and has no version, so a new column, such as a currency, would break existing senders. There is also no login and no encryption, see [LEFT_OUT.md](LEFT_OUT.md#login).
 
 This fits one machine and trusted senders. For outside partners, an HTTPS interface with a login and a unique key for each request would be the better choice, and files over HTTPS or SFTP for large batches. The engine would stay as it is, because it has no input or output of its own.
+
+## 11. The server stops when the disk does not answer
+
+If saving takes longer than 30 seconds, the server ends with `E008` instead of letting every sender wait without end. No confirmed payment is lost, and the rows it could not save were never confirmed. For any other wait that takes too long, a second Ctrl-C or SIGTERM ends the server at once.
+
+**Trade-off:** the server does not start itself again. That is the job of a service manager such as systemd, which also sees when it keeps failing. A disk that only pauses for longer than 30 seconds stops the server too, so storage with longer pauses needs a higher `disk` in `Limits`, in the server's code. And if the operating system itself is stuck on a broken disk, the process can only disappear when the system lets go of it.
