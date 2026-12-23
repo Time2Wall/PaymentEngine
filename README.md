@@ -49,7 +49,19 @@ Smaller ones:
 
 During development the program was also compared with separately written models on thousands of random files. Every balance matched. Those scripts are not part of the repository.
 
-`cargo test` runs the tests of the main program. `cargo test --workspace` adds the server and the simulator, and needs a C compiler for SQLite. The page itself was checked by hand in a browser.
+`cargo test` runs the tests of the main program. `cargo test --workspace` adds the server and the simulator, and needs a C compiler for SQLite.
+
+### Checked by hand
+
+These checks were run during development, but no test repeats them:
+
+- **A panic while a payment is half done.** With a panic built in on purpose, between applying a payment and recording it, the server ended at once and started again with the right balance. The server does not compile without the setting that this depends on.
+- **No deadlock.** A changed copy that ends as soon as one thread takes a second lock passed the server's tests and 500,000 rows on 5,000 connections.
+- **A disk that fails and then hangs.** With simulated faults, the server ended with `E008` after about 32 seconds.
+- **Size.** 3 million rows gave the same accounts before and after the latest changes. 500,000 rows on 10,000 connections gave the exact total, and the slowest answer took 74 ms.
+- **The page.** Its three examples were played through in a browser.
+
+Not tested: a real power cut, a disk that is really broken, the server on Windows, and the limit of one megabyte on what is read after a connection's last answer.
 
 ## Errors
 
