@@ -685,7 +685,7 @@ async fn every_database_name_is_a_file_that_only_its_user_can_read() {
 
 #[cfg(unix)]
 #[test]
-fn the_program_prints_the_accounts_when_it_is_told_to_stop() {
+fn log_holds_only_counts_and_accounts_go_to_the_output() {
     let folder = TempDir::new().unwrap();
     let program = Program::start(&folder.path().join("test.db"));
     let rows = "deposit,4711,818181,929.2929\nwithdrawal,4711,818182,636363\nsecret,1,2,3\n";
@@ -758,6 +758,7 @@ fn a_failed_start_says_why() {
         let output = Command::new(PROGRAM).args(arguments).output().unwrap();
         assert_eq!(output.stdout, b"");
         let errors = String::from_utf8(output.stderr).unwrap();
+        common::log::check(&errors);
         let last = errors.lines().last().unwrap().to_owned();
         (last, output.status.code().unwrap())
     };
@@ -797,6 +798,7 @@ fn accounts_that_cannot_be_printed_are_e004_and_stay_in_the_database() {
     assert_eq!(program.process.wait().unwrap().code(), Some(1));
     let mut errors = String::new();
     program.errors.read_to_string(&mut errors).unwrap();
+    common::log::check(&errors);
     assert!(
         errors.lines().last().unwrap().starts_with("E004: "),
         "{errors}"

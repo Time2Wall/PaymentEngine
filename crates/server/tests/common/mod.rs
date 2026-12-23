@@ -1,5 +1,8 @@
 //! The real program, in a process of its own on a free port.
 
+#[path = "../../../../tests/log/mod.rs"]
+pub mod log;
+
 use std::{
     io::{BufRead, BufReader, Read, Write},
     net::{Shutdown, TcpStream},
@@ -31,6 +34,7 @@ impl Program {
         let mut errors = BufReader::new(process.stderr.take().unwrap());
         let mut started = String::new();
         errors.read_line(&mut started).unwrap();
+        log::check(&started);
         let address = started.trim().strip_prefix("listening on ").unwrap().into();
         Self {
             process,
@@ -57,6 +61,7 @@ impl Program {
         let stdout = self.process.stdout.as_mut().unwrap();
         stdout.read_to_string(&mut output).unwrap();
         self.errors.read_to_string(&mut errors).unwrap();
+        log::check(&errors);
         assert!(self.process.wait().unwrap().success());
         (output, errors)
     }

@@ -11,6 +11,7 @@
     clippy::unwrap_used,
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
+    clippy::print_stdout,
     reason = "tests should stop at the first surprise"
 )]
 
@@ -334,7 +335,9 @@ async fn a_business_day_on_three_servers() {
         .output()
         .unwrap();
     assert_eq!((second.status.code(), &*second.stdout), (Some(1), &b""[..]));
-    assert!(String::from_utf8(second.stderr).unwrap().contains("E008"));
+    let errors = String::from_utf8(second.stderr).unwrap();
+    assert!(errors.contains("E008"));
+    common::log::check(&errors);
 
     // The second client's deposit is on the second server, so the first refuses its dispute.
     let answer = sites[0]

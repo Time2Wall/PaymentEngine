@@ -16,6 +16,10 @@ missing_docs = "deny"
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 arithmetic_side_effects = "deny"
+# Programs write to standard error in a few known places. `tests/log` lists every line.
+dbg_macro = "deny"
+print_stderr = "deny"
+print_stdout = "deny"
 expect_used = "deny"
 indexing_slicing = "deny"
 panic = "deny"

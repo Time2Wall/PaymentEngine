@@ -1,5 +1,7 @@
 //! Runs the real program against the files in `tests/fixtures`.
 
+mod log;
+
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -28,7 +30,9 @@ fn run(input: &Path) -> Output {
 }
 
 fn stderr(output: &Output) -> String {
-    String::from_utf8(output.stderr.clone()).unwrap()
+    let log = String::from_utf8(output.stderr.clone()).unwrap();
+    log::check(&log);
+    log
 }
 
 #[track_caller]
@@ -87,7 +91,7 @@ R007: skipped 1 of 16 records, first at data record 14: the deposit's dispute st
 }
 
 #[test]
-fn stderr_never_repeats_input() {
+fn log_never_repeats_input() {
     // Each value appears nowhere else, so finding one means that input leaked.
     let input = temporary(
         "leak.csv",

@@ -3,6 +3,8 @@
 //!
 //! `cargo run --release -p server --example load -- 127.0.0.1:7878 1000 100`
 
+#![expect(clippy::print_stdout, reason = "its output is only measurements")]
+
 use std::{
     env,
     error::Error,

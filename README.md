@@ -75,7 +75,7 @@ A fatal error stops the run before any account is printed, unless printing itsel
 | E003 | the header is not the expected one | 1 |
 | E004 | the output cannot be written | 1 |
 
-The program never writes amounts, balances, ids or file names to standard error, and a test checks this. Cargo itself prints the command it runs, unless you use `cargo run -q`. The types that hold money or ids cannot be printed for debugging outside tests.
+The programs never write amounts, balances, ids or file names to standard error. [tests/log](tests/log/mod.rs) lists every line they may write, and all tests check what they see against it, so an unknown message fails the build. The build also checks the dependencies for known vulnerabilities. Cargo itself prints the command it runs, unless you use `cargo run -q`. The types that hold money or ids cannot be printed for debugging outside tests.
 
 There is no `unsafe` code. Lints reject `unwrap`, `expect`, `panic!`, indexing and unchecked arithmetic outside tests, with one explained exception in the server.
 
