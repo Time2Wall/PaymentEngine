@@ -75,7 +75,7 @@ A fatal error stops the run before any account is printed, unless printing itsel
 | E003 | the header is not the expected one | 1 |
 | E004 | the output cannot be written | 1 |
 
-The programs never write amounts, balances, ids or file names to standard error. Lints allow each program to log in one place only. The tests that run a program compare what it logs with the list in [tests/log](tests/log/mod.rs), so an unknown message fails the build. The build also checks the dependencies for known vulnerabilities. Cargo itself prints the command it runs, unless you use `cargo run -q`. The types that hold money or ids cannot be printed for debugging outside tests.
+The programs never write amounts, balances, ids or file names to standard error. Lints allow each program to log in one place only. The tests that run a program compare what it logs with the list in [tests/log](tests/log/mod.rs), so an unknown message fails the build when a test causes it. The build also checks the dependencies for known vulnerabilities. Cargo itself prints the command it runs, unless you use `cargo run -q`. The types that hold money or ids cannot be printed for debugging outside tests.
 
 There is no `unsafe` code. Lints reject `unwrap`, `expect`, `panic!`, indexing and unchecked arithmetic outside tests, with one explained exception in the server.
 

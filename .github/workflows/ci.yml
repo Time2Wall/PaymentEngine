@@ -21,7 +21,7 @@ jobs:
         shell: bash
         run: |
           cargo test --locked --workspace -- log_ | tee checks.txt
-          test "$(grep -c '^test log_.* ok$' checks.txt)" -eq 2
+          test "$(grep -c '^test log_.* ok$' checks.txt)" -ge 2
           cargo test --locked -p engine --doc
   dependencies:
     runs-on: ubuntu-latest

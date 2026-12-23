@@ -90,7 +90,7 @@ After E001 the exit code is 2, and after E004, E006 or E008 it is 1. E007 does n
 |---|---|---|
 | Connections | 10,000 | More wait in the operating system's queue, as far as it allows (`net.core.somaxconn` on Linux). |
 | Connections from one address | 1,000 | One machine must not take every place. More are refused with `E009`. |
-| New connections from one address | 1,000 a second | Each one leaves two records. More are refused with `E009` and not recorded, so nobody can fill the disk by connecting. |
+| New connections from one address | 1,000 a second | Each one leaves two records. More are refused with `E009` and not recorded, so further attempts take no disk space. |
 | Lines from one address | 20,000 a second | About a tenth of what the server can do on 4 cores. All connections of the address share it. |
 | Rows for one client | 1,000 a second | Far more than one client's payments need. |
 | Line | 1,024 bytes | Far more than a valid row needs. |

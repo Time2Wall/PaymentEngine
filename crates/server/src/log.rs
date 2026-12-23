@@ -8,8 +8,8 @@ use std::{
 
 use crate::DatabaseError;
 
-/// One message. There is none for text, amounts, ids or the address of a sender, so
-/// they cannot be logged by mistake.
+/// One message. None has room for text, amounts or ids. Keep it that way: tests see
+/// only the messages they cause.
 pub enum Message {
     /// The server accepts connections on this address, chosen by its owner.
     Listening(SocketAddr),
@@ -21,8 +21,8 @@ pub enum Message {
     Output(ErrorKind),
     /// E006: the server cannot start.
     Start(ErrorKind),
-    /// E007: new connections have to wait.
-    Accept(io::Error),
+    /// E007: new connections have to wait. Holds the system's error number.
+    Accept(i32),
     /// E008: the database cannot be used.
     Database(DatabaseError),
 }
@@ -39,7 +39,10 @@ impl fmt::Display for Message {
             ),
             Self::Output(cause) => write!(f, "E004: the output cannot be written: {cause}"),
             Self::Start(cause) => write!(f, "E006: the server cannot start: {cause}"),
-            Self::Accept(cause) => write!(f, "E007: some connections have to wait: {cause}"),
+            Self::Accept(number) => {
+                let cause = io::Error::from_raw_os_error(*number);
+                write!(f, "E007: some connections have to wait: {cause}")
+            }
             Self::Database(cause) => write!(f, "E008: the database cannot be used: {cause}"),
         }
     }

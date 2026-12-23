@@ -137,7 +137,7 @@ pub async fn run(
                     }
                     Err(error) => {
                         if !warned {
-                            log(&Message::Accept(error));
+                            log(&Message::Accept(error.raw_os_error().unwrap_or_default()));
                             warned = true;
                         }
                         // Usually too many open files. Connections that end free some.
