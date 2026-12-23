@@ -5,7 +5,8 @@ use thiserror::Error;
 /// The reason a transaction was refused.
 ///
 /// Messages and codes never include amounts or ids, so they are safe to log.
-/// Codes are stable. R001 is left for records a caller cannot read at all.
+/// Codes are stable. R001 is left for records a caller cannot read at all, and R009
+/// for the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Error)]
 pub enum Rejection {
     /// The amount is missing, malformed, not positive, too precise or too large.
