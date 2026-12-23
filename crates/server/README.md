@@ -6,7 +6,7 @@ Takes transactions over TCP from many connections at once. It saves every paymen
 cargo run --release -p server -- 127.0.0.1:7878 payments.db > accounts.csv
 ```
 
-Both arguments are optional, and these are their defaults. The first build takes longer, because it compiles SQLite and needs a C compiler. Ctrl-C or SIGTERM stops it: it accepts no one new, lets each connection finish its current row, gives it a few seconds to receive its answers (see [Limits](#limits)), and then prints all accounts. The next start continues with them. A second Ctrl-C or SIGTERM ends it at once, without printing. That is as safe as a crash: every payment it had confirmed is still there.
+Both arguments are optional, and these are their defaults. The first build takes longer, because it compiles SQLite and needs a C compiler. Ctrl-C or SIGTERM stops it: it accepts no one new, lets each connection finish its current row, gives it a few seconds to receive its answers (see [Limits](#limits)), and then prints all accounts. The next start continues with them. A second Ctrl-C or SIGTERM ends it at once with the exit code 1, even in the middle of printing. That is as safe as a crash: every payment it had confirmed is still there.
 
 ## Protocol
 
@@ -98,7 +98,7 @@ After E001 the exit code is 2, and after E004, E006 or E008 it is 1. E007 does n
 | Time for one line, or for reading answers | 60 seconds | Counts for the whole line, so sending it byte by byte does not extend it. |
 | Time to read the last answers when the server closes a connection | 3 seconds | Closing at once could lose answers that are still on their way. |
 | Time to finish when the server stops | 8 seconds | After that the remaining connections are closed. A slow disk can add to it, because the last payments are still saved. |
-| Time for the disk to save | 30 seconds | Without a limit, every sender would wait for a disk that never answers. The server stops with `E008` and prints no accounts, so that a service manager can start it again. That is safe: rows it could not save were never confirmed. |
+| Time for the disk to answer | 30 seconds | Without a limit, every sender would wait for a disk that never answers. This also holds at the start, but restoring many accounts may take longer as long as it moves on. The server stops with `E008` and prints no accounts, so that a service manager can start it again. That is safe: rows it could not save were never confirmed. |
 
 The rates for lines and rows refuse nothing. Whoever is faster gets a second's worth free, and then the server reads that connection more slowly. So no payment is lost and the order stays. Connecting again does not reset a rate. An IPv6 network of the usual size (/64) counts as one address.
 

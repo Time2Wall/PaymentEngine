@@ -924,6 +924,66 @@ fn a_failed_start_says_why() {
     assert_eq!(status, 1);
 }
 
+#[tokio::test]
+async fn a_disk_that_takes_too_long_stops_the_server() {
+    let limits = Limits {
+        disk: Duration::from_millis(400),
+        shutdown: Duration::from_millis(100),
+        ..Limits::default()
+    };
+    for stopping in [false, true] {
+        let folder = TempDir::new().unwrap();
+        let database = folder.path().join("test.db");
+        Server::start_with(database.clone(), Limits::default(), ())
+            .await
+            .stop()
+            .await;
+        // Saving one row now takes as long as counting this far.
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        let slow = "CREATE VIEW numbers AS WITH RECURSIVE number(n) AS
+                (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < 20000000)
+                SELECT n FROM number;
+            CREATE TRIGGER slow AFTER INSERT ON answers
+                BEGIN SELECT count(*) FROM numbers; END";
+        connection.execute_batch(slow).unwrap();
+        drop(connection);
+
+        let server = Server::start_with(database, limits, folder).await;
+        let mut sender = server.connect().await;
+        let row = format!("{HEADER}deposit,1,1,5\n");
+        sender.write_all(row.as_bytes()).await.unwrap();
+        if stopping {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            server.stop.send(()).unwrap();
+        }
+        let outcome = timeout(PATIENCE, server.task).await.unwrap().unwrap();
+        let error = outcome.err().unwrap().to_string();
+        assert_eq!(error, "the disk does not answer", "{stopping}");
+        // Not confirmed, because it was not saved.
+        assert_eq!(read_to_end(&mut sender).await, "");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_disk_that_does_not_answer_at_the_start_stops_the_server() {
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    // Opening a pipe for writing waits until someone reads from it.
+    let made = Command::new("mkfifo").arg(&database).status().unwrap();
+    assert!(made.success());
+    let limits = Limits {
+        disk: Duration::from_millis(100),
+        ..Limits::default()
+    };
+    let server = Server::start_with(database.clone(), limits, ()).await;
+    let outcome = timeout(PATIENCE, server.task).await.unwrap().unwrap();
+    // Lets the waiting thread go, or the test would wait for it.
+    let _reader = fs::File::open(&database).unwrap();
+    let error = outcome.err().unwrap().to_string();
+    assert_eq!(error, "the disk does not answer");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_second_signal_ends_a_server_that_is_stuck() {

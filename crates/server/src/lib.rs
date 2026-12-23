@@ -11,7 +11,10 @@ use std::{
     io::{self, Write},
     net::SocketAddr,
     path::Path,
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -19,7 +22,7 @@ use engine::{Account, ClientId};
 use tokio::{
     net::{TcpListener, TcpStream},
     sync::watch,
-    task::{JoinError, JoinSet},
+    task::{JoinError, JoinHandle, JoinSet, spawn_blocking},
     time::{sleep, timeout},
 };
 
@@ -100,7 +103,7 @@ pub async fn run(
     limits: Limits,
     stop: impl Future<Output = ()>,
 ) -> Result<Outcome, DatabaseError> {
-    let (ledger, mut writer) = Ledger::open(database)?;
+    let (ledger, mut writer) = open(database, limits.disk).await?;
     let ledger = Arc::new(ledger);
     let (stop_connections, stopping) = watch::channel(false);
     let mut connections = JoinSet::new();
@@ -178,6 +181,26 @@ pub async fn run(
         .map_err(|_| DatabaseError::Stalled)?
         .unwrap_or(Err(DatabaseError::Stopped))?;
     Ok(outcome)
+}
+
+/// Opens the ledger on a thread of its own, because a disk that does not answer would
+/// hold this one. Restoring many accounts may take long, but not without progress.
+async fn open(
+    database: &Path,
+    limit: Duration,
+) -> Result<(Ledger, JoinHandle<Result<(), DatabaseError>>), DatabaseError> {
+    let restored = Arc::new(AtomicU64::new(0));
+    let (database, progress) = (database.to_owned(), Arc::clone(&restored));
+    let mut opening = spawn_blocking(move || Ledger::open(&database, &progress));
+    loop {
+        let before = restored.load(Ordering::Relaxed);
+        if let Ok(opened) = timeout(limit, &mut opening).await {
+            return opened.unwrap_or(Err(DatabaseError::Stopped));
+        }
+        if restored.load(Ordering::Relaxed) == before {
+            return Err(DatabaseError::Stalled);
+        }
+    }
 }
 
 /// Decides whether one more connection from this address is fair to the others.

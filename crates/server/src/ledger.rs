@@ -5,7 +5,10 @@ use std::{
     io,
     net::IpAddr,
     path::Path,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{
+        Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, SystemTime},
 };
 
@@ -75,8 +78,10 @@ impl Shard {
 impl Ledger {
     /// Restores the accounts from the database, and starts the thread that writes
     /// to it. The thread ends when the ledger is dropped, or when writing fails.
+    /// `restored` counts the transactions, so that others can see it move on.
     pub fn open(
         database: &Path,
+        restored: &AtomicU64,
     ) -> Result<(Self, JoinHandle<Result<(), DatabaseError>>), DatabaseError> {
         let journal = Journal::open(database)?;
         let last_connection = journal.last_connection()?;
@@ -86,7 +91,10 @@ impl Ledger {
             journal: sender,
             last_connection,
         };
-        journal.replay(|transaction| ledger.shard(transaction).apply(transaction))?;
+        journal.replay(|transaction| {
+            restored.fetch_add(1, Ordering::Relaxed);
+            ledger.shard(transaction).apply(transaction)
+        })?;
         Ok((ledger, spawn_blocking(|| journal.write(entries))))
     }
 
@@ -160,10 +168,11 @@ impl Ledger {
     /// Completes when saving takes longer than `limit`. Otherwise every connection
     /// would wait for the disk without end, and nobody would be told.
     pub async fn stalled(&self, limit: Duration) {
-        // An error means that the writer has ended, and it has its own way to say so.
         while let Ok(saved) = timeout(limit, self.saved()).await {
             if saved.is_err() {
-                return std::future::pending().await;
+                // The writer failed and will say why, but first it closes the database.
+                // That uses the disk too.
+                return sleep(limit).await;
             }
             sleep(PROBE).await;
         }
