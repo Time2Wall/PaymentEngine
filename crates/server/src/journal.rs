@@ -116,13 +116,8 @@ impl Journal {
         let connection = Connection::open(path)?;
         // A database in use stays in use, so waiting for it would only hide that.
         connection.busy_timeout(Duration::ZERO)?;
-        // EXCLUSIVE keeps a second server away. FULL waits for the disk on every
-        // commit, so a power cut loses nothing either.
-        connection.execute_batch(
-            "PRAGMA locking_mode = EXCLUSIVE;
-             PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = FULL;",
-        )?;
+        // EXCLUSIVE keeps a second server away.
+        connection.execute_batch("PRAGMA locking_mode = EXCLUSIVE")?;
         // Another table means another program, or an earlier version of this one. Its
         // payments would be missing without a word.
         let foreign = "SELECT count(*) FROM sqlite_schema
@@ -130,6 +125,13 @@ impl Journal {
         if connection.query_row(foreign, (), |row| row.get::<_, i64>(0))? > 0 {
             return Err(DatabaseError::Foreign);
         }
+        // Only now, because the journal mode is kept in the file, and a database that
+        // was refused must stay as it was. FULL waits for the disk on every commit, so
+        // a power cut loses nothing either.
+        connection.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = FULL;",
+        )?;
         connection.execute_batch(TABLES)?;
         Ok(Self(connection))
     }

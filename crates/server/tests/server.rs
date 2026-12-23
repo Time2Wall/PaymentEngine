@@ -705,12 +705,18 @@ async fn a_database_in_use_or_of_another_kind_is_refused() {
     let table = "CREATE TABLE applied (position INTEGER PRIMARY KEY)";
     connection.execute_batch(table).unwrap();
     drop(connection);
-    for database in [database, earlier] {
+    for database in [database, earlier.clone()] {
         let third = Server::start_with(database, Limits::default(), ()).await;
         let outcome = timeout(PATIENCE, third.task).await.unwrap().unwrap();
         let error = outcome.err().unwrap().to_string();
         assert_eq!(error, "it holds something this program did not write");
     }
+    // A refused database belongs to someone else, so it is left as it was.
+    let connection = rusqlite::Connection::open(&earlier).unwrap();
+    let mode: String = connection
+        .query_row("PRAGMA journal_mode", (), |row| row.get(0))
+        .unwrap();
+    assert_eq!(mode, "delete");
 }
 
 #[cfg(unix)]
