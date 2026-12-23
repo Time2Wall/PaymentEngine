@@ -30,6 +30,7 @@ const ALLOWED: &[&str] = &[
     "E#: the database cannot be used: Error code #: database is locked",
     "E#: the database cannot be used: Error code #: unable to open database file",
     "E#: the database cannot be used: it holds something this program did not write",
+    "E#: the database cannot be used: the disk does not answer",
 ];
 
 /// Fails when a line is not on the list.

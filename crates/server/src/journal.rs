@@ -66,6 +66,9 @@ pub enum DatabaseError {
     /// A stored transaction cannot be read, or cannot be applied again.
     #[error("it holds something this program did not write")]
     Foreign,
+    /// Saving took longer than [`crate::Limits::disk`].
+    #[error("the disk does not answer")]
+    Stalled,
     /// The thread that writes ended without a reason.
     #[error("writing stopped")]
     Stopped,

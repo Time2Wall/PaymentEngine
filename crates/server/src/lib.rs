@@ -54,6 +54,8 @@ pub struct Limits {
     pub linger: Duration,
     /// How long connections get to finish when the server stops.
     pub shutdown: Duration,
+    /// How long the disk may take to save. After that the server stops.
+    pub disk: Duration,
 }
 
 impl Default for Limits {
@@ -68,6 +70,7 @@ impl Default for Limits {
             idle: Duration::from_mins(1),
             linger: Duration::from_secs(3),
             shutdown: Duration::from_secs(8),
+            disk: Duration::from_secs(30),
         }
     }
 }
@@ -88,7 +91,9 @@ pub struct Outcome {
 /// # Errors
 ///
 /// Returns the error when the database cannot be used. The server stops at once,
-/// because it could no longer keep what it promises.
+/// because it could no longer keep what it promises. After
+/// [`DatabaseError::Stalled`], a thread still waits for the disk, so the caller must
+/// not wait for the runtime to end.
 pub async fn run(
     listener: TcpListener,
     database: &Path,
@@ -109,6 +114,7 @@ pub async fn run(
     ledger.record("started".into(), None, None);
     let mut senders = Senders::default();
     let mut warned = false;
+    let mut stalled = Box::pin(ledger.stalled(limits.disk));
     tokio::pin!(stop);
     loop {
         tokio::select! {
@@ -116,6 +122,7 @@ pub async fn run(
             written = &mut writer => {
                 return Err(written.map_or(None, Result::err).unwrap_or(DatabaseError::Stopped));
             }
+            () = &mut stalled => return Err(DatabaseError::Stalled),
             accepted = listener.accept(), if connections.len() < limits.connections => {
                 match accepted {
                     Ok((stream, address)) => {
@@ -164,8 +171,12 @@ pub async fn run(
     outcome.accounts = ledger.accounts();
     ledger.record("stopped".into(), None, None);
     // Without the ledger, the writer stores what is left and ends.
+    drop(stalled);
     drop(ledger);
-    writer.await.unwrap_or(Err(DatabaseError::Stopped))?;
+    let written = timeout(limits.disk, writer).await;
+    written
+        .map_err(|_| DatabaseError::Stalled)?
+        .unwrap_or(Err(DatabaseError::Stopped))?;
     Ok(outcome)
 }
 

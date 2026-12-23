@@ -8,6 +8,7 @@ use std::{env, io, net::SocketAddr, path::Path, process::ExitCode};
 use server::{Limits, Message, log};
 use tokio::{
     net::{TcpListener, TcpSocket},
+    runtime::Runtime,
     signal,
 };
 
@@ -17,8 +18,21 @@ const DEFAULT_ADDRESS: &str = "127.0.0.1:7878";
 /// Created in the current folder when it does not exist.
 const DEFAULT_DATABASE: &str = "payments.db";
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
+    let runtime = match Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            log(&Message::Start(error.kind()));
+            return ExitCode::FAILURE;
+        }
+    };
+    let status = runtime.block_on(serve());
+    // Does not wait for a thread that is stuck on a disk that never answers.
+    runtime.shutdown_background();
+    status
+}
+
+async fn serve() -> ExitCode {
     let mut arguments = env::args_os().skip(1);
     let address = arguments
         .next()

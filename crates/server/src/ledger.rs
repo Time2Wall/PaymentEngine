@@ -13,6 +13,7 @@ use engine::{Account, ByTx, ClientId, Engine, Rejection, Transaction};
 use tokio::{
     sync::{mpsc, oneshot},
     task::{JoinHandle, spawn_blocking},
+    time::{sleep, timeout},
 };
 
 use crate::{
@@ -23,6 +24,10 @@ use crate::{
 /// More shards let more threads work at once. A repeated id is noticed within one shard, so
 /// another number, or a stricter rule in the engine, could refuse stored rows.
 const SHARDS: usize = 16;
+
+/// How often to check that the disk still answers. With nothing to save, a check does
+/// not reach the disk.
+const PROBE: Duration = Duration::from_secs(1);
 
 /// All accounts, split by client so that threads rarely wait for each other.
 ///
@@ -152,6 +157,18 @@ impl Ledger {
         saved.await.map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
 
+    /// Completes when saving takes longer than `limit`. Otherwise every connection
+    /// would wait for the disk without end, and nobody would be told.
+    pub async fn stalled(&self, limit: Duration) {
+        // An error means that the writer has ended, and it has its own way to say so.
+        while let Ok(saved) = timeout(limit, self.saved()).await {
+            if saved.is_err() {
+                return std::future::pending().await;
+            }
+            sleep(PROBE).await;
+        }
+    }
+
     fn shard(&self, transaction: Transaction) -> MutexGuard<'_, Shard> {
         let shard = usize::from(transaction.client().0) % SHARDS;
         #[expect(clippy::indexing_slicing, reason = "a remainder is a valid index")]
@@ -173,4 +190,23 @@ impl Ledger {
 /// sound, because the engine changes an account only after every check.
 fn lock(shard: &Mutex<Shard>) -> MutexGuard<'_, Shard> {
     shard.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_writer_that_never_answers_is_noticed() {
+        // Holding on to the entries is what a writer does while its disk hangs.
+        let (journal, _entries) = mpsc::unbounded_channel();
+        let ledger = Ledger {
+            shards: Default::default(),
+            journal,
+            last_connection: 0,
+        };
+        let limit = Duration::from_millis(50);
+        let noticed = timeout(Duration::from_secs(10), ledger.stalled(limit)).await;
+        assert!(noticed.is_ok());
+    }
 }
