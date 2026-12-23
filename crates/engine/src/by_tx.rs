@@ -1,6 +1,9 @@
 //! A table by transaction id that never stops for long.
 
-use std::collections::{HashMap, hash_map::Entry};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    hash::{BuildHasher, RandomState},
+};
 
 use crate::TxId;
 
@@ -11,12 +14,20 @@ const PARTS: usize = 256;
 ///
 /// A table that is full moves everything it holds into a larger one. With one large
 /// table, a single transaction would have to wait for all of that.
-#[cfg_attr(test, derive(Clone, Debug, PartialEq))]
-pub struct ByTx<V>(Box<[HashMap<TxId, V>]>);
+#[cfg_attr(test, derive(Clone, Debug))]
+pub struct ByTx<V> {
+    parts: Box<[HashMap<TxId, V>]>,
+    /// Chooses the part. It differs in every run, so nobody can pick ids that all go
+    /// into the same one.
+    hasher: RandomState,
+}
 
 impl<V> Default for ByTx<V> {
     fn default() -> Self {
-        Self((0..PARTS).map(|_| HashMap::new()).collect())
+        Self {
+            parts: (0..PARTS).map(|_| HashMap::new()).collect(),
+            hasher: RandomState::new(),
+        }
     }
 }
 
@@ -33,10 +44,15 @@ impl<V> ByTx<V> {
 
     #[expect(clippy::indexing_slicing, reason = "one byte is below `PARTS`")]
     fn part(&mut self, tx: TxId) -> &mut HashMap<TxId, V> {
-        // Multiplying by 2^32 divided by the golden ratio also spreads ids that are
-        // the same distance apart. The first byte depends on the whole id.
-        let [part, ..] = tx.0.wrapping_mul(0x9E37_79B9).to_be_bytes();
-        &mut self.0[usize::from(part)]
+        let [part, ..] = self.hasher.hash_one(tx).to_be_bytes();
+        &mut self.parts[usize::from(part)]
+    }
+}
+
+#[cfg(test)]
+impl<V: PartialEq> PartialEq for ByTx<V> {
+    fn eq(&self, other: &Self) -> bool {
+        self.parts == other.parts
     }
 }
 
@@ -45,13 +61,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_in_any_regular_order_fill_all_parts_evenly() {
+    fn ids_fill_all_parts_evenly() {
         for step in [1, 2, 10, 16, 256, 1_000, 65_536] {
             let mut table = ByTx::default();
             for number in 0..25_600 {
                 table.entry(TxId(number * step)).or_insert(0_u8);
             }
-            let sizes = table.0.iter().map(HashMap::len);
+            let sizes = table.parts.iter().map(HashMap::len);
             assert_eq!(sizes.clone().sum::<usize>(), 25_600, "{step}");
             // 100 on average.
             assert!(sizes.max() < Some(200), "{step}");
