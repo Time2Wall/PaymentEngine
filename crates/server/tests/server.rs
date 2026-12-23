@@ -314,6 +314,24 @@ async fn a_broken_sender_is_told_why_and_does_not_disturb_others() {
 }
 
 #[tokio::test]
+async fn a_refused_sender_cannot_go_on_sending_but_still_gets_its_answer() {
+    // More than the system holds for a receiver that does not read.
+    const FLOOD: usize = 64 * 1024 * 1024;
+
+    let limits = Limits {
+        linger: PATIENCE,
+        ..Limits::default()
+    };
+    let server = Server::start(limits).await;
+    let mut stream = server.connect().await;
+    stream.write_all(b"wrong,header\n").await.unwrap();
+    let flood = vec![b'x'; FLOOD];
+    let sent = timeout(Duration::from_secs(2), stream.write_all(&flood)).await;
+    assert!(sent.is_err(), "the server read everything");
+    assert_eq!(read_line(&mut stream).await, "E003\n");
+}
+
+#[tokio::test]
 async fn silent_and_slow_senders_are_dropped() {
     let server = Server::start(Limits {
         idle: Duration::from_millis(200),
@@ -941,27 +959,36 @@ fn slow_down(database: &Path, count: u32) {
 async fn a_disk_that_is_only_slow_does_not_stop_the_server() {
     let limits = Limits {
         disk: Duration::from_secs(1),
+        shutdown: Duration::from_millis(100),
         ..Limits::default()
     };
-    let folder = TempDir::new().unwrap();
-    let database = folder.path().join("test.db");
-    Server::start_with(database.clone(), Limits::default(), ())
-        .await
-        .stop()
-        .await;
-    slow_down(&database, 1_000_000);
+    for stopping in [false, true] {
+        let folder = TempDir::new().unwrap();
+        let database = folder.path().join("test.db");
+        Server::start_with(database.clone(), Limits::default(), ())
+            .await
+            .stop()
+            .await;
+        slow_down(&database, 1_000_000);
 
-    let server = Server::start_with(database, limits, folder).await;
-    let mut input = HEADER.to_owned();
-    for tx in 1..=40 {
-        writeln!(input, "deposit,1,{tx},1").unwrap();
+        let server = Server::start_with(database, limits, folder).await;
+        let mut input = HEADER.to_owned();
+        for tx in 1..=40 {
+            writeln!(input, "deposit,1,{tx},1").unwrap();
+        }
+        let since = Instant::now();
+        if stopping {
+            let mut sender = server.connect().await;
+            sender.write_all(input.as_bytes()).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        } else {
+            let answers = server.exchange(input).await;
+            assert_eq!(answers.matches(",ok\n").count(), 40, "{answers}");
+        }
+        let expected = accounts("1,40.0000,0.0000,40.0000,false\n");
+        assert_eq!(server.stop().await.0, expected, "{stopping}");
+        assert!(since.elapsed() > limits.disk * 2, "{:?}", since.elapsed());
     }
-    let since = Instant::now();
-    let answers = server.exchange(input).await;
-    assert_eq!(answers.matches(",ok\n").count(), 40, "{answers}");
-    assert!(since.elapsed() > limits.disk * 2, "{:?}", since.elapsed());
-    let expected = accounts("1,40.0000,0.0000,40.0000,false\n");
-    assert_eq!(server.stop().await.0, expected);
 }
 
 #[tokio::test]

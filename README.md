@@ -44,7 +44,7 @@ Smaller ones:
 1. **Types rule mistakes out.** An `Amount` can only be made by parsing a valid one. A dispute has no amount field to misuse. The total is calculated from available and held, so the three cannot disagree.
 2. **Unit tests cover every rule** and every reason to refuse a transaction, and check that a refusal leaves balances, locks and deposits untouched.
 3. **Fixtures run through the real program.** `tests/fixtures` holds sample inputs with their expected output: disputes, odd spacing, and bad rows in the middle of a file. `tests/cli.rs` also covers Windows line endings, exit codes and failed reads and writes.
-4. **The server is tested over real connections.** `crates/server/tests` sends mixed payments on many connections at once and expects the accounts that one engine gives. It also kills the program in the middle of a flood of payments, starts it again, and checks that nothing confirmed is missing.
+4. **The server is tested over real connections.** `crates/server/tests` sends mixed payments on many connections at once and expects the accounts that one engine gives. It also kills the program in the middle of a flood of payments, starts it again, and checks that nothing confirmed is missing. A disk that is slow must not stop the server, and one that hangs must.
 5. **Real use is played through.** Three servers, each with its own database, take payments from many clients at once: ordinary ones, disputes, fraud and broken software. Clients lose their connections, servers are killed and restarted in the middle, and hostile senders and one that never pauses join in. Every client's answers and final balance must match values written down without the engine.
 
 During development the program was also compared with separately written models on thousands of random files. Every balance matched. Those scripts are not part of the repository.
@@ -57,11 +57,11 @@ These checks were run during development, but no test repeats them:
 
 - **A panic while a payment is half done.** With a panic built in on purpose, between applying a payment and recording it, the server ended at once and started again with the right balance. The server does not compile without the setting that this depends on.
 - **No deadlock.** A changed copy that ends as soon as one thread takes a second lock passed the server's tests and 500,000 rows on 5,000 connections.
-- **A disk that fails and then hangs.** With simulated faults, the server ended with `E008` after about 32 seconds.
+- **A disk that fails and then hangs.** Tests cover the parts. With simulated faults, the whole server ended with `E008` after about 32 seconds.
 - **Size.** 3 million rows gave the same accounts before and after the latest changes. 500,000 rows on 10,000 connections gave the exact total, and the slowest answer took 74 ms.
 - **The page.** Its three examples were played through in a browser.
 
-Not tested: a real power cut, a disk that is really broken, the server on Windows, and the limit of one megabyte on what is read after a connection's last answer.
+Not tested: a real power cut, a disk that is really broken, and the server on Windows.
 
 ## Errors
 

@@ -61,6 +61,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn nobody_can_know_which_part_an_id_goes_into() {
+        let filled = || {
+            let mut table = ByTx::default();
+            for number in 0..1_000 {
+                table.entry(TxId(number)).or_insert(0_u8);
+            }
+            table
+        };
+        assert_ne!(filled(), filled());
+    }
+
+    #[test]
     fn ids_fill_all_parts_evenly() {
         for step in [1, 2, 10, 16, 256, 1_000, 65_536] {
             let mut table = ByTx::default();

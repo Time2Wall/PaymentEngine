@@ -169,8 +169,8 @@ impl Ledger {
         saved.await.map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
 
-    /// Completes when nothing is saved for `limit`, although something waits. Otherwise every connection
-    /// would wait for the disk without end, and nobody would be told.
+    /// Completes when nothing is saved for `limit`, although something waits. Otherwise
+    /// every connection would wait for the disk without end, and nobody would be told.
     pub async fn stalled(&self, limit: Duration) {
         while let Some(saved) = self.progress.watch(self.saved(), limit).await {
             if saved.is_err() {
@@ -210,18 +210,36 @@ fn lock(shard: &Mutex<Shard>) -> MutexGuard<'_, Shard> {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn a_writer_that_never_answers_is_noticed() {
-        // Holding on to the entries is what a writer does while its disk hangs.
-        let (journal, _entries) = mpsc::unbounded_channel();
+    /// A ledger whose entries nobody writes.
+    fn ledger() -> (Ledger, mpsc::UnboundedReceiver<Entry>) {
+        let (journal, entries) = mpsc::unbounded_channel();
         let ledger = Ledger {
             shards: Default::default(),
             journal,
             last_connection: 0,
             progress: Progress::default(),
         };
-        let limit = Duration::from_millis(50);
-        let noticed = tokio::time::timeout(Duration::from_secs(10), ledger.stalled(limit)).await;
-        assert!(noticed.is_ok());
+        (ledger, entries)
+    }
+
+    async fn is_noticed(ledger: &Ledger) -> bool {
+        let stalled = ledger.stalled(Duration::from_millis(50));
+        let noticed = tokio::time::timeout(Duration::from_secs(10), stalled).await;
+        noticed.is_ok()
+    }
+
+    #[tokio::test]
+    async fn a_writer_that_never_answers_is_noticed() {
+        // Holding on to the entries is what a writer does while its disk hangs.
+        let (ledger, _entries) = ledger();
+        assert!(is_noticed(&ledger).await);
+    }
+
+    #[tokio::test]
+    async fn a_writer_that_fails_and_then_hangs_is_noticed() {
+        // The entries are gone, but nothing says that the writer has ended.
+        let (ledger, entries) = ledger();
+        drop(entries);
+        assert!(is_noticed(&ledger).await);
     }
 }

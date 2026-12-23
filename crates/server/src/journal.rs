@@ -311,6 +311,27 @@ mod tests {
     }
 
     #[test]
+    fn a_long_queue_is_saved_in_several_commits() {
+        let journal = Journal(Connection::open_in_memory().unwrap());
+        journal.0.execute_batch(TABLES).unwrap();
+        let (sender, entries) = mpsc::unbounded_channel();
+        for _ in 0..=BATCH {
+            let entry = Entry::Answered {
+                at: SystemTime::now(),
+                connection: 1,
+                row: None,
+                answer: "R001",
+            };
+            sender.send(entry).ok();
+        }
+        drop(sender);
+        let progress = Progress::default();
+        journal.write(entries, &progress).unwrap();
+        // Every entry is a step, and so is each of the two commits.
+        assert_eq!(progress.steps(), BATCH as u64 + 1 + 2);
+    }
+
+    #[test]
     fn queries_follow_the_primary_key_and_sort_nothing() {
         let connection = Connection::open_in_memory().unwrap();
         connection.execute_batch(TABLES).unwrap();
