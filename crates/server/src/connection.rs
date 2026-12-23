@@ -1,6 +1,6 @@
 //! One sender: reads rows, applies them and answers each one.
 
-use std::{io, str, sync::Arc};
+use std::{io, str};
 
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -18,9 +18,9 @@ use crate::{Limits, ledger::Ledger, pace::Sender};
 /// sender knows how far it got. A newer connection has a higher `number`.
 pub async fn serve(
     mut stream: TcpStream,
-    number: u64,
+    number: i64,
     sender: Sender,
-    ledger: Arc<Ledger>,
+    ledger: &Ledger,
     limits: Limits,
     mut stop: watch::Receiver<bool>,
 ) -> io::Result<()> {
@@ -39,7 +39,7 @@ pub async fn serve(
     loop {
         // Answer in batches, but never make the sender wait for an answer.
         if !input.buffer().contains(&b'\n') {
-            send(&mut output, &mut replies, &ledger, &limits).await?;
+            send(&mut output, &mut replies, ledger, &limits).await?;
         }
 
         line.clear();
@@ -74,7 +74,7 @@ pub async fn serve(
             wait = wait.max(ledger.pace(transaction, limits.client_rate));
         }
         if !wait.is_zero() {
-            send(&mut output, &mut replies, &ledger, &limits).await?;
+            send(&mut output, &mut replies, ledger, &limits).await?;
             tokio::select! {
                 _ = stop.wait_for(|stop| *stop) => break,
                 () = sleep(wait) => {}
@@ -97,18 +97,20 @@ pub async fn serve(
         }
 
         record = record.saturating_add(1);
-        let answer = transaction
-            .map_err(RowError::code)
-            .and_then(|transaction| ledger.apply(number, transaction, text))
-            .err()
-            .unwrap_or("ok");
+        let answer = match transaction {
+            Ok(transaction) => ledger.apply(number, transaction, text),
+            Err(error) => {
+                ledger.record_answer(number, None, error.code());
+                error.code()
+            }
+        };
         replies.extend_from_slice(format!("{record},{answer}\n").as_bytes());
     }
 
     if let Some(code) = refused {
         replies.extend_from_slice(format!("{code}\n").as_bytes());
     }
-    send(&mut output, &mut replies, &ledger, &limits).await?;
+    send(&mut output, &mut replies, ledger, &limits).await?;
     output.shutdown().await?;
     // Closing with unread input would reset the connection, and the sender could
     // lose answers that are still on their way. Read on for a moment instead.

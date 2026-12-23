@@ -3,9 +3,10 @@
 use std::{
     collections::{BTreeMap, HashSet},
     io,
+    net::IpAddr,
     path::Path,
     sync::{Mutex, MutexGuard, PoisonError},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 use engine::{Account, ClientId, Engine, Rejection, Transaction, TxId};
@@ -31,6 +32,9 @@ const SHARDS: usize = 16;
 pub struct Ledger {
     shards: [Mutex<Shard>; SHARDS],
     journal: mpsc::UnboundedSender<Entry>,
+    /// The newest connection before this start. Numbers go on from here, so each one
+    /// means one connection in the records.
+    pub last_connection: i64,
 }
 
 #[derive(Default)]
@@ -46,7 +50,7 @@ struct Shard {
 #[derive(Default)]
 struct Activity {
     /// The newest connection that sent a row for this client.
-    connection: u64,
+    connection: i64,
     pace: Pace,
 }
 
@@ -71,10 +75,12 @@ impl Ledger {
         database: &Path,
     ) -> Result<(Self, JoinHandle<Result<(), DatabaseError>>), DatabaseError> {
         let journal = Journal::open(database)?;
+        let last_connection = journal.last_connection()?;
         let (sender, entries) = mpsc::unbounded_channel();
         let ledger = Self {
             shards: Default::default(),
             journal: sender,
+            last_connection,
         };
         journal.replay(|transaction| ledger.shard(transaction).apply(transaction))?;
         Ok((ledger, spawn_blocking(|| journal.write(entries))))
@@ -87,35 +93,58 @@ impl Ledger {
         client.pace.next(rows_per_second)
     }
 
-    /// Applies one transaction, of which `line` is the text, or returns the code of
-    /// the reason why not. It is only safe on disk after [`Ledger::saved`].
+    /// Applies one transaction, of which `line` is the text, and returns its answer.
+    /// It is only safe on disk after [`Ledger::saved`].
     ///
     /// `connection` counts up. A sender that lost its connection repeats its last row
     /// on a new one, so what the old one still holds must not be applied any more.
-    pub fn apply(
-        &self,
-        connection: u64,
-        transaction: Transaction,
-        line: &str,
-    ) -> Result<(), &'static str> {
+    pub fn apply(&self, connection: i64, transaction: Transaction, line: &str) -> &'static str {
         let mut shard = self.shard(transaction);
         let client = shard.clients.entry(transaction.client()).or_default();
-        if connection < client.connection {
-            return Err("R009");
-        }
-        client.connection = connection;
-        shard.apply(transaction).map_err(Rejection::code)?;
+        let answer = if connection < client.connection {
+            "R009"
+        } else {
+            client.connection = connection;
+            shard
+                .apply(transaction)
+                .map_or_else(Rejection::code, |()| "ok")
+        };
         // Sent before the lock is released, so one client's transactions are stored
-        // in the order they were applied. If writing has failed, `saved` reports it.
-        self.journal.send(Entry::Applied(line.to_owned())).ok();
-        Ok(())
+        // in the order they were applied.
+        self.record_answer(connection, Some(line.to_owned()), answer);
+        answer
+    }
+
+    /// Records the answer to a row. Its text is left out when it is not a transaction.
+    pub fn record_answer(&self, connection: i64, row: Option<String>, answer: &'static str) {
+        self.send(Entry::Answered {
+            at: SystemTime::now(),
+            connection,
+            row,
+            answer,
+        });
+    }
+
+    /// Records something that happened to the server or to one connection.
+    pub fn record(&self, event: String, connection: Option<i64>, address: Option<IpAddr>) {
+        self.send(Entry::Happened {
+            at: SystemTime::now(),
+            event,
+            connection,
+            address,
+        });
+    }
+
+    /// If writing has failed, the thread that writes is gone and `saved` reports it.
+    fn send(&self, entry: Entry) {
+        self.journal.send(entry).ok();
     }
 
     /// Waits until everything applied so far is on disk. That includes what other
     /// connections applied, because this connection's answers may depend on it.
     pub async fn saved(&self) -> io::Result<()> {
         let (done, saved) = oneshot::channel();
-        self.journal.send(Entry::Barrier(done)).ok();
+        self.send(Entry::Barrier(done));
         saved.await.map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
 

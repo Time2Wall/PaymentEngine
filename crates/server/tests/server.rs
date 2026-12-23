@@ -536,7 +536,7 @@ async fn a_row_that_cannot_be_stored_is_never_confirmed() {
     let database = folder.path().join("test.db");
     let server = Server::start_with(database.clone(), Limits::default(), ()).await;
     server.stop().await;
-    let refuse_client_2 = "CREATE TRIGGER full BEFORE INSERT ON applied WHEN new.client = 2
+    let refuse_client_2 = "CREATE TRIGGER full BEFORE INSERT ON answers WHEN new.client = 2
         BEGIN SELECT raise(ABORT, 'full'); END";
     let connection = rusqlite::Connection::open(&database).unwrap();
     connection.execute_batch(refuse_client_2).unwrap();
@@ -556,6 +556,74 @@ async fn a_row_that_cannot_be_stored_is_never_confirmed() {
 }
 
 #[tokio::test]
+async fn every_answer_and_every_connection_leaves_a_record_that_stays() {
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    let limits = Limits {
+        connections_per_address: 1,
+        ..Limits::default()
+    };
+    let server = Server::start_with(database.clone(), limits, ()).await;
+    let mut open = server.connect().await;
+    let rows = "deposit, 7 ,1, 5.50\nwithdrawal,7,2,9\nsecret,7,3,4\ndispute,7,1,secret\n";
+    let input = format!("{HEADER}{rows}");
+    open.write_all(input.as_bytes()).await.unwrap();
+    for answer in ["1,ok\n", "2,R003\n", "3,R001\n", "4,ok\n"] {
+        assert_eq!(read_line(&mut open).await, answer);
+    }
+    assert_eq!(read_to_end(&mut server.connect().await).await, "E009\n");
+    drop(open);
+    server.stop().await;
+    let server = Server::start_with(database.clone(), limits, ()).await;
+    assert_eq!(server.exchange("wrong header\n").await, "E003\n");
+    server.stop().await;
+
+    let connection = rusqlite::Connection::open(database).unwrap();
+    let read = |columns: &str| {
+        let query = format!("SELECT concat_ws(' ', {columns} ORDER BY position");
+        let mut query = connection.prepare(&query).unwrap();
+        let rows = query.query_map((), |row| row.get::<_, String>(0)).unwrap();
+        rows.collect::<Result<Vec<_>, _>>().unwrap()
+    };
+    assert_eq!(
+        read("connection, answer, type, client, tx, amount) FROM answers"),
+        [
+            "1 ok deposit 7 1 5.50",
+            "1 R003 withdrawal 7 2 9",
+            // It is not a transaction, so its text could be anything.
+            "1 R001",
+            "1 ok dispute 7 1",
+        ]
+    );
+    assert_eq!(
+        read("event, connection, address) FROM events"),
+        [
+            "started",
+            "opened 1 127.0.0.1",
+            "refused 127.0.0.1",
+            "finished 1",
+            "stopped",
+            "started",
+            "opened 2 127.0.0.1",
+            "failed: invalid data 2",
+            "stopped",
+        ]
+    );
+    let recent = "SELECT count(*) FROM events WHERE abs(at / 1000 - unixepoch()) > 60";
+    let wrong: i64 = connection.query_row(recent, (), |row| row.get(0)).unwrap();
+    assert_eq!(wrong, 0);
+    for change in [
+        "UPDATE answers SET client = 8",
+        "DELETE FROM answers",
+        "UPDATE events SET address = NULL",
+        "DELETE FROM events",
+    ] {
+        let error = connection.execute(change, ()).unwrap_err().to_string();
+        assert_eq!(error, "records stay as they are", "{change}");
+    }
+}
+
+#[tokio::test]
 async fn a_database_in_use_or_of_another_kind_is_refused() {
     let folder = TempDir::new().unwrap();
     let database = folder.path().join("test.db");
@@ -569,13 +637,21 @@ async fn a_database_in_use_or_of_another_kind_is_refused() {
 
     let connection = rusqlite::Connection::open(&database).unwrap();
     connection
-        .execute("UPDATE applied SET amount = 'x'", ())
+        .execute_batch("DROP TRIGGER answers_stay; UPDATE answers SET amount = 'x'")
         .unwrap();
     drop(connection);
-    let third = Server::start_with(database, Limits::default(), ()).await;
-    let outcome = timeout(PATIENCE, third.task).await.unwrap().unwrap();
-    let error = outcome.err().unwrap().to_string();
-    assert_eq!(error, "it holds something this program did not write");
+    // An earlier version kept its payments in another table.
+    let earlier = folder.path().join("earlier.db");
+    let connection = rusqlite::Connection::open(&earlier).unwrap();
+    let table = "CREATE TABLE applied (position INTEGER PRIMARY KEY)";
+    connection.execute_batch(table).unwrap();
+    drop(connection);
+    for database in [database, earlier] {
+        let third = Server::start_with(database, Limits::default(), ()).await;
+        let outcome = timeout(PATIENCE, third.task).await.unwrap().unwrap();
+        let error = outcome.err().unwrap().to_string();
+        assert_eq!(error, "it holds something this program did not write");
+    }
 }
 
 #[cfg(unix)]

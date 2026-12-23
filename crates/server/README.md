@@ -33,7 +33,14 @@ What a sender needs to know:
 
 ## Database
 
-The database is a single table, `applied`, with one row for every transaction that was applied, in order. It holds no balances: at the start, the server applies all rows again. Half a million rows take less than a second, and senders wait until it is done.
+The database has two tables, and both only ever grow:
+
+| Table | One record for | Holds |
+|---|---|---|
+| `answers` | every answered row, also a refused one | time, connection, type, client, tx, amount, and the answer |
+| `events` | every start and stop of the server, and every connection that was opened, refused, finished or failed | time, connection, address |
+
+The tables hold no balances: at the start, the server applies all rows with the answer `ok` again. Half a million rows take about half a second, and senders wait until it is done.
 
 - **Saved means on disk.** Every commit waits for the disk (`synchronous = FULL`), so `ok` survives a power cut as well as a crash.
 - **One commit serves many rows.** While the disk is busy, new rows wait and then share the next commit.
@@ -41,7 +48,27 @@ The database is a single table, `applied`, with one row for every transaction th
 - **It contains payment data.** The server creates the file so that only its user can read it (on Unix). A file that already exists keeps its permissions. The accounts printed at the end are payment data too, and the file they are redirected to gets your shell's usual permissions.
 - **There is one copy.** If the disk is lost, every payment since your last copy of the file is lost, and copying needs a short stop.
 - **Copy it only after a clean stop.** While the server runs, and after a crash, the newest payments are in a second file whose name ends in `-wal`. After a crash, start and stop the server once before copying, or keep both files together.
-- **Only applied rows are stored.** An account that never had one, because its first withdrawal was refused, is not there after a restart.
+- **Refused rows change nothing at a start.** An account that never had an applied row, because its first withdrawal was refused, is not there after a restart.
+
+## Audit
+
+Every balance and every refusal can be explained from the records. This shows everything that happened to client 1, with the address it came from:
+
+```sh
+sqlite3 -header payments.db "
+  SELECT datetime(a.at / 1000, 'unixepoch') AS time, type, tx, amount, answer, address
+  FROM answers a
+  JOIN events e ON e.connection = a.connection AND e.event = 'opened'
+  WHERE client = 1 ORDER BY a.position"
+```
+
+Stop the server first, because it keeps the file to itself.
+
+- **Every answer is recorded before it is sent**, in the same commit as the payment.
+- **Records stay as they are.** The database refuses to change or delete one. That stops mistakes, but not a person who may write to the file.
+- **Unreadable rows are recorded without their text.** It could contain anything. This is also why `R001` and `R002` have no client or id.
+- **A connection without an end** was cut off when the server stopped. A start without a stop before it means that the server crashed.
+- **Finding one client reads the whole table.** That takes about 0.1 seconds for a million rows. An index would answer faster, but every payment would have to wait for it.
 
 ## Errors
 
@@ -85,11 +112,11 @@ printf 'type,client,tx,amount\nbad\n' | nc -N 127.0.0.1 7878
 ## What it does not do
 
 - **It does not know who is sending.** There is no login and no encryption, so anyone who can connect can send for any client, and take over from the connection that did. It listens on this machine only unless told otherwise.
-- **It does not log single rows, or why a connection failed.** The answers that the sender receives are the record.
+- **It does not log single rows.** They are payment data, so they are only in the database.
 - **It does not stop many machines together.** The limits hold for each address, so ten of them can still take all 10,000 places. Everyone behind one shared address also shares its limits.
 - **It does not check that ids are unique.** Only a repeat of the same kind of row for the same client is sure to be noticed. The input guarantees unique ids.
 - **It runs once per database.** A second server on the same file stops with `E008`, because each server keeps its balances in memory. To use several servers, give each its own database and always send a client to the same server.
-- **It never forgets.** Its memory grows with every deposit and withdrawal, and its database and start time with every applied row.
+- **It never forgets.** Its memory grows with every deposit and withdrawal, and its database and start time with every answered row. One machine at its limit can add about 50 MB of records a minute.
 
 ## Playing real use
 

@@ -220,6 +220,13 @@ impl Site {
         let took = self.opened.elapsed();
         let (output, errors) = self.server.stop();
         assert_eq!(output, accounts(&self.clients));
+        // Every row that had to be applied was applied once, and the records show it.
+        let rows = self.clients.iter().flat_map(|client| &client.rows);
+        let applied = rows.filter(|(_, expected)| *expected == "ok").count();
+        let records = rusqlite::Connection::open(&self.database).unwrap();
+        let count = "SELECT count(*) FROM answers WHERE answer = 'ok'";
+        let recorded: i64 = records.query_row(count, (), |row| row.get(0)).unwrap();
+        assert_eq!(usize::try_from(recorded), Ok(applied));
         println!(
             "{scenario}: {} clients, {} rows in {took:.1?}, {} interruptions, {} repeated rows refused, \
              slowest answer {:.1?}, all answers and balances right",

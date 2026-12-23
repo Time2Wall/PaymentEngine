@@ -94,7 +94,8 @@ pub async fn run(
         failed: 0,
     };
 
-    let mut accepted_connections: u64 = 0;
+    let mut number = ledger.last_connection;
+    ledger.record("started".into(), None, None);
     let mut senders = Senders::default();
     let mut warned = false;
     tokio::pin!(stop);
@@ -113,14 +114,23 @@ pub async fn run(
                         }
                         let Some(sender) = senders.connect(address.ip(), limits.connections_per_address) else {
                             stream.into_std().and_then(|mut stream| stream.write_all(b"E009\n")).ok();
+                            ledger.record("refused".into(), None, Some(address.ip()));
                             outcome.failed = outcome.failed.saturating_add(1);
                             continue;
                         };
                         // The system hands them over in the order they were established.
-                        accepted_connections = accepted_connections.saturating_add(1);
-                        connections.spawn(connection::serve(
-                            stream, accepted_connections, sender, Arc::clone(&ledger), limits, stopping.clone(),
-                        ));
+                        number = number.saturating_add(1);
+                        ledger.record("opened".into(), Some(number), Some(address.ip()));
+                        let (ledger, stopping) = (Arc::clone(&ledger), stopping.clone());
+                        connections.spawn(async move {
+                            let ended = connection::serve(stream, number, sender, &ledger, limits, stopping).await;
+                            let event = match &ended {
+                                Ok(()) => "finished".into(),
+                                Err(error) => format!("failed: {}", error.kind()),
+                            };
+                            ledger.record(event, Some(number), None);
+                            ended
+                        });
                     }
                     Err(error) => {
                         if !warned {
@@ -149,6 +159,7 @@ pub async fn run(
         connections.shutdown().await;
     }
     outcome.accounts = ledger.accounts();
+    ledger.record("stopped".into(), None, None);
     // Without the ledger, the writer stores what is left and ends.
     drop(ledger);
     writer.await.unwrap_or(Err(DatabaseError::Stopped))?;
