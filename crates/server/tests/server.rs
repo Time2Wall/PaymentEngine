@@ -15,7 +15,7 @@ use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use engine::Engine;
@@ -344,6 +344,7 @@ async fn silent_and_slow_senders_are_dropped() {
 async fn a_sender_that_never_reads_is_dropped() {
     let server = Server::start(Limits {
         idle: Duration::from_millis(200),
+        address_rate: u32::MAX,
         ..Limits::default()
     })
     .await;
@@ -375,6 +376,76 @@ async fn senders_above_the_limit_wait_for_their_turn() {
     assert!(early.is_err(), "the limit is ignored");
     drop(first);
     assert_eq!(second.await, "1,ok\n");
+}
+
+#[tokio::test]
+async fn an_address_gets_only_its_share_of_the_connections() {
+    let server = Server::start(Limits {
+        connections_per_address: 2,
+        ..Limits::default()
+    })
+    .await;
+    let mut first = server.connect().await;
+    let _second = server.connect().await;
+    assert_eq!(read_to_end(&mut server.connect().await).await, "E009\n");
+
+    // A place that becomes free can be used again.
+    first.shutdown().await.unwrap();
+    assert_eq!(read_to_end(&mut first).await, "");
+    let input = format!("{HEADER}deposit,1,1,5\n");
+    let answer = async {
+        loop {
+            let mut stream = server.connect().await;
+            stream.write_all(input.as_bytes()).await.ok();
+            stream.shutdown().await.ok();
+            let mut answer = String::new();
+            if stream.read_to_string(&mut answer).await.is_ok() && answer != "E009\n" {
+                return answer;
+            }
+        }
+    };
+    assert_eq!(timeout(PATIENCE, answer).await.unwrap(), "1,ok\n");
+}
+
+#[tokio::test]
+async fn a_client_above_its_rate_waits_and_loses_nothing() {
+    let server = Server::start(Limits {
+        client_rate: 100,
+        ..Limits::default()
+    })
+    .await;
+    let mut input = HEADER.to_owned();
+    for tx in 0..150 {
+        writeln!(input, "deposit,1,{tx},1").unwrap();
+    }
+    let start = Instant::now();
+    let fast = server.exchange(&input);
+    let other = async {
+        let answer = server.exchange(format!("{HEADER}deposit,2,900,1\n")).await;
+        (answer, start.elapsed())
+    };
+    let (answers, (answer, waited)) = tokio::join!(fast, other);
+    // A second's worth is free, and the other fifty take half a second.
+    assert!(start.elapsed() >= Duration::from_millis(450));
+    assert_eq!(answers.matches(",ok\n").count(), 150);
+    assert_eq!(answer, "1,ok\n");
+    assert!(waited < Duration::from_millis(400), "{waited:?}");
+}
+
+#[tokio::test]
+async fn all_lines_from_one_address_share_a_rate() {
+    let server = Server::start(Limits {
+        address_rate: 100,
+        ..Limits::default()
+    })
+    .await;
+    // Empty and unreadable lines cost the server time too.
+    let start = Instant::now();
+    let empty = server.exchange("\n".repeat(75));
+    let unreadable = server.exchange(format!("{HEADER}{}", "x\n".repeat(74)));
+    let (_, answers) = tokio::join!(empty, unreadable);
+    assert!(start.elapsed() >= Duration::from_millis(450));
+    assert_eq!(answers.matches(",R001\n").count(), 74);
 }
 
 #[tokio::test]

@@ -6,12 +6,14 @@
 use std::{
     env,
     error::Error,
+    io,
+    net::{Ipv4Addr, SocketAddr},
     time::{Duration, Instant},
 };
 
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    net::TcpStream,
+    net::{TcpSocket, TcpStream},
     task::JoinSet,
 };
 
@@ -19,13 +21,13 @@ use tokio::{
 async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     let mut arguments = env::args().skip(1);
     let mut next = || arguments.next().ok_or("expected: address connections rows");
-    let address = next()?;
+    let address: SocketAddr = next()?.parse()?;
     let connections: u32 = next()?.parse()?;
     let rows: u32 = next()?.parse()?;
 
     let mut opening = JoinSet::new();
-    for _ in 0..connections {
-        opening.spawn(TcpStream::connect(address.clone()));
+    for sender in 0..connections {
+        opening.spawn(connect(address, sender));
     }
     let mut streams = Vec::new();
     while let Some(stream) = opening.join_next().await {
@@ -58,6 +60,17 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         );
     }
     Ok(())
+}
+
+/// Connects from one of a hundred local addresses, as different machines would, because
+/// the server limits each address. Only Linux has them all without any setup.
+async fn connect(address: SocketAddr, sender: u32) -> io::Result<TcpStream> {
+    let socket = TcpSocket::new_v4()?;
+    if cfg!(target_os = "linux") && address.ip().is_loopback() {
+        let host = Ipv4Addr::from_bits(0x7F00_0001_u32.saturating_add(sender % 100));
+        socket.bind((host, 0).into())?;
+    }
+    socket.connect(address).await
 }
 
 /// Deposits 1 per row and returns how long each answer took.

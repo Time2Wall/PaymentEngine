@@ -6,11 +6,11 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpStream, tcp::WriteHalf},
     sync::watch,
-    time::timeout,
+    time::{sleep, timeout},
 };
 use wire::RowError;
 
-use crate::{Limits, ledger::Ledger};
+use crate::{Limits, ledger::Ledger, pace::Sender};
 
 /// Serves one sender until it finishes, breaks the protocol or is told to stop.
 ///
@@ -19,6 +19,7 @@ use crate::{Limits, ledger::Ledger};
 pub async fn serve(
     mut stream: TcpStream,
     number: u64,
+    sender: Sender,
     ledger: Arc<Ledger>,
     limits: Limits,
     mut stop: watch::Receiver<bool>,
@@ -57,16 +58,35 @@ pub async fn serve(
             refused = Some("E005");
             break;
         }
+        // A line that is not UTF-8 becomes one that is not a transaction.
+        let text = str::from_utf8(&line).unwrap_or_default();
+        let fields = text.split(',');
+        // The connection may have broken in the middle of an amount, so a last
+        // line without its end is never applied.
+        let transaction = if complete {
+            wire::parse_row(fields.clone())
+        } else {
+            Err(RowError::Unreadable)
+        };
+
+        let mut wait = sender.next(limits.address_rate);
+        if let Ok(transaction) = transaction {
+            wait = wait.max(ledger.pace(transaction, limits.client_rate));
+        }
+        if !wait.is_zero() {
+            send(&mut output, &mut replies, &ledger, &limits).await?;
+            tokio::select! {
+                _ = stop.wait_for(|stop| *stop) => break,
+                () = sleep(wait) => {}
+            }
+        }
+
         if line.trim_ascii().is_empty() {
             if complete {
                 continue;
             }
             break;
         }
-
-        // A line that is not UTF-8 becomes one that is not a transaction.
-        let text = str::from_utf8(&line).unwrap_or_default();
-        let fields = text.split(',');
         if !header_seen {
             if !fields.map(str::trim).eq(wire::HEADER) {
                 refused = Some("E003");
@@ -77,13 +97,6 @@ pub async fn serve(
         }
 
         record = record.saturating_add(1);
-        // The connection may have broken in the middle of an amount, so a last
-        // line without its end is never applied.
-        let transaction = if complete {
-            wire::parse_row(fields)
-        } else {
-            Err(RowError::Unreadable)
-        };
         let answer = transaction
             .map_err(RowError::code)
             .and_then(|transaction| ledger.apply(number, transaction, text))

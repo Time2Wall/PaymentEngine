@@ -5,6 +5,7 @@ use std::{
     io,
     path::Path,
     sync::{Mutex, MutexGuard, PoisonError},
+    time::Duration,
 };
 
 use engine::{Account, ClientId, Engine, Rejection, Transaction, TxId};
@@ -13,7 +14,10 @@ use tokio::{
     task::{JoinHandle, spawn_blocking},
 };
 
-use crate::journal::{DatabaseError, Entry, Journal};
+use crate::{
+    journal::{DatabaseError, Entry, Journal},
+    pace::Pace,
+};
 
 /// More shards let more threads work at once, and shorten the pause when one
 /// shard's table of deposits grows. A repeated id is noticed within one shard, so
@@ -35,8 +39,15 @@ struct Shard {
     /// Applied withdrawals. A sender that lost its connection cannot know whether
     /// its last row arrived, so sending it again must not pay out twice.
     withdrawals: HashSet<TxId>,
-    /// The newest connection that sent a row for each client.
-    connections: BTreeMap<ClientId, u64>,
+    clients: BTreeMap<ClientId, Activity>,
+}
+
+/// What the server remembers about a client besides its account.
+#[derive(Default)]
+struct Activity {
+    /// The newest connection that sent a row for this client.
+    connection: u64,
+    pace: Pace,
 }
 
 impl Shard {
@@ -69,6 +80,13 @@ impl Ledger {
         Ok((ledger, spawn_blocking(|| journal.write(entries))))
     }
 
+    /// Counts one row of this client, and returns how long it has to wait.
+    pub fn pace(&self, transaction: Transaction, rows_per_second: u32) -> Duration {
+        let mut shard = self.shard(transaction);
+        let client = shard.clients.entry(transaction.client()).or_default();
+        client.pace.next(rows_per_second)
+    }
+
     /// Applies one transaction, of which `line` is the text, or returns the code of
     /// the reason why not. It is only safe on disk after [`Ledger::saved`].
     ///
@@ -81,11 +99,11 @@ impl Ledger {
         line: &str,
     ) -> Result<(), &'static str> {
         let mut shard = self.shard(transaction);
-        let newest = shard.connections.entry(transaction.client()).or_default();
-        if connection < *newest {
+        let client = shard.clients.entry(transaction.client()).or_default();
+        if connection < client.connection {
             return Err("R009");
         }
-        *newest = connection;
+        client.connection = connection;
         shard.apply(transaction).map_err(Rejection::code)?;
         // Sent before the lock is released, so one client's transactions are stored
         // in the order they were applied. If writing has failed, `saved` reports it.

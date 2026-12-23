@@ -4,6 +4,7 @@
 mod connection;
 mod journal;
 mod ledger;
+mod pace;
 
 use std::{
     io::{self, Write},
@@ -21,13 +22,20 @@ use tokio::{
 };
 
 pub use crate::journal::DatabaseError;
-use crate::ledger::Ledger;
+use crate::{ledger::Ledger, pace::Senders};
 
 /// What one sender, or all of them together, may use.
 #[derive(Clone, Copy)]
 pub struct Limits {
     /// Open connections. More wait in the operating system's queue.
     pub connections: usize,
+    /// Open connections from one address. More are refused.
+    pub connections_per_address: usize,
+    /// Lines a second from one address, over all its connections. Above this rate the
+    /// server reads more slowly, and nothing is refused.
+    pub address_rate: u32,
+    /// Rows a second for one client. Works like the rate of an address.
+    pub client_rate: u32,
     /// Bytes in one line. The longest useful line is far shorter.
     pub line_length: u64,
     /// How long a sender may take for one line, or for reading its answers.
@@ -42,6 +50,9 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             connections: 10_000,
+            connections_per_address: 1_000,
+            address_rate: 20_000,
+            client_rate: 1_000,
             line_length: 1024,
             idle: Duration::from_mins(1),
             linger: Duration::from_secs(3),
@@ -84,6 +95,7 @@ pub async fn run(
     };
 
     let mut accepted_connections: u64 = 0;
+    let mut senders = Senders::default();
     let mut warned = false;
     tokio::pin!(stop);
     loop {
@@ -94,11 +106,20 @@ pub async fn run(
             }
             accepted = listener.accept(), if connections.len() < limits.connections => {
                 match accepted {
-                    Ok((stream, _)) => {
+                    Ok((stream, address)) => {
+                        // Looking at everyone is only worth it once most have left.
+                        if senders.len() > connections.len().saturating_mul(2) {
+                            senders.forget_idle();
+                        }
+                        let Some(sender) = senders.connect(address.ip(), limits.connections_per_address) else {
+                            stream.into_std().and_then(|mut stream| stream.write_all(b"E009\n")).ok();
+                            outcome.failed = outcome.failed.saturating_add(1);
+                            continue;
+                        };
                         // The system hands them over in the order they were established.
                         accepted_connections = accepted_connections.saturating_add(1);
                         connections.spawn(connection::serve(
-                            stream, accepted_connections, Arc::clone(&ledger), limits, stopping.clone(),
+                            stream, accepted_connections, sender, Arc::clone(&ledger), limits, stopping.clone(),
                         ));
                     }
                     Err(error) => {

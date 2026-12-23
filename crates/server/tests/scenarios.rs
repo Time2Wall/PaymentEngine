@@ -17,7 +17,8 @@
 mod common;
 
 use std::{
-    env, fs,
+    env, fs, io,
+    net::Ipv4Addr,
     path::PathBuf,
     process::Command,
     sync::{
@@ -30,7 +31,7 @@ use std::{
 use tempfile::TempDir;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::TcpStream,
+    net::{TcpSocket, TcpStream},
     sync::watch,
     task::{JoinSet, block_in_place},
     time::{sleep, timeout},
@@ -158,6 +159,7 @@ struct Site {
     clients: Vec<Arc<Client>>,
     answered: Arc<AtomicUsize>,
     senders: JoinSet<Played>,
+    opened: Instant,
 }
 
 impl Site {
@@ -180,6 +182,7 @@ impl Site {
             clients,
             answered,
             senders,
+            opened: Instant::now(),
         }
     }
 
@@ -214,10 +217,11 @@ impl Site {
             all.repeated += played.repeated;
             all.slowest = all.slowest.max(played.slowest);
         }
+        let took = self.opened.elapsed();
         let (output, errors) = self.server.stop();
         assert_eq!(output, accounts(&self.clients));
         println!(
-            "{scenario}: {} clients, {} rows, {} interruptions, {} repeated rows refused, \
+            "{scenario}: {} clients, {} rows in {took:.1?}, {} interruptions, {} repeated rows refused, \
              slowest answer {:.1?}, all answers and balances right",
             self.clients.len(),
             self.answered.load(Ordering::Relaxed),
@@ -240,7 +244,8 @@ async fn play(
     let (mut next, mut sent) = (0, None);
     'connection: loop {
         let server = address.borrow_and_update().clone();
-        if let Ok(stream) = TcpStream::connect(server).await {
+        // The server limits each address, so clients come from different ones.
+        if let Ok(stream) = connect(&server, client.id % 100).await {
             let mut stream = BufReader::new(stream);
             stream.write_all(HEADER.as_bytes()).await.ok();
             while let Some((row, expected)) = client.rows.get(next) {
@@ -275,6 +280,17 @@ async fn play(
         played.interrupted += 1;
         timeout(PATIENCE, address.changed()).await.unwrap().unwrap();
     }
+}
+
+/// Connects from the local address `127.0.0.1` or one of those after it. Only Linux
+/// has them without any setup.
+async fn connect(server: &str, host: u16) -> io::Result<TcpStream> {
+    let socket = TcpSocket::new_v4()?;
+    if cfg!(target_os = "linux") {
+        let host = Ipv4Addr::from_bits(0x7F00_0001 + u32::from(host));
+        socket.bind((host, 0).into())?;
+    }
+    socket.connect(server.parse().unwrap()).await
 }
 
 /// The code that answers a row, or nothing when the connection is lost.
@@ -423,4 +439,41 @@ async fn hostile_senders_do_not_disturb_the_others() {
     // Nothing that a sender wrote ends up here.
     assert_eq!(errors.lines().count(), 1, "{errors}");
     assert!(errors.contains(" connections finished, "), "{errors}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_runaway_sender_does_not_slow_the_others() {
+    let folder = TempDir::new().unwrap();
+    let alone = Site::open(folder.path().join("alone.db"), clients());
+    alone.close("without a runaway sender").await;
+
+    let site = Site::open(folder.path().join("test.db"), clients());
+    let answered = Arc::new(AtomicUsize::new(0));
+    let start = Instant::now();
+    // One machine sends as fast as it can on many connections, and reads its answers.
+    let mut runaway = JoinSet::new();
+    for client in 0..clients().len().min(1_000) {
+        let stream = connect(&site.server.address, 200).await.unwrap();
+        let (input, mut output) = stream.into_split();
+        let answered = Arc::clone(&answered);
+        runaway.spawn(async move {
+            let mut answers = BufReader::new(input).lines();
+            while answers.next_line().await.is_ok_and(|line| line.is_some()) {
+                answered.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+        runaway.spawn(async move {
+            let rows = format!("dispute,{},1,\n", 60_000 + client).repeat(1_000);
+            output.write_all(HEADER.as_bytes()).await.unwrap();
+            while output.write_all(rows.as_bytes()).await.is_ok() {}
+        });
+    }
+    site.reached(100).await;
+    // The rate, and a second that is free at the start.
+    let allowed = 20 * (start.elapsed().as_millis() + 1_000);
+    let answered = answered.load(Ordering::Relaxed);
+    println!("the runaway sender got {answered} answers");
+    assert!(answered as u128 <= allowed, "{answered} of {allowed}");
+    runaway.shutdown().await;
+    site.close("beside a runaway sender").await;
 }

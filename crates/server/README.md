@@ -18,7 +18,7 @@ deposit,1,1,5            1,ok
 withdrawal,1,2,9         2,R003
 ```
 
-The R codes are the ones in the [main README](../../README.md#errors), and `R009`, which only the server uses. Blank lines are not counted. Two codes end the connection: `E003` for a wrong header and `E005` for a line that is too long.
+The R codes are the ones in the [main README](../../README.md#errors), and `R009`, which only the server uses. Blank lines are not counted. Three codes end the connection: `E003` for a wrong header, `E005` for a line that is too long, and `E009` when your address already has as many connections as it may.
 
 What a sender needs to know:
 
@@ -62,10 +62,15 @@ After E001 the exit code is 2, and after E004, E006 or E008 it is 1. E007 does n
 | Limit | Value | Why |
 |---|---|---|
 | Connections | 10,000 | More wait in the operating system's queue, as far as it allows (`net.core.somaxconn` on Linux). |
+| Connections from one address | 1,000 | One machine must not take every place. More are refused with `E009`. |
+| Lines from one address | 20,000 a second | About a tenth of what the server can do on 4 cores. All connections of the address share it. |
+| Rows for one client | 1,000 a second | Far more than one client's payments need. |
 | Line | 1,024 bytes | Far more than a valid row needs. |
 | Time for one line, or for reading answers | 60 seconds | Counts for the whole line, so sending it byte by byte does not extend it. |
 | Time to read the last answers when the server closes a connection | 3 seconds | Closing at once could lose answers that are still on their way. |
 | Time to finish when the server stops | 8 seconds | After that the remaining connections are closed. A slow disk can add to it, because the last payments are still saved. If the disk never answers, only a forced kill ends the server. That is safe: rows it could not save were never confirmed. |
+
+The two rates refuse nothing. Whoever is faster gets a second's worth free, and then the server reads that connection more slowly. So no payment is lost and the order stays. Connecting again does not reset a rate. An IPv6 network of the usual size (/64) counts as one address.
 
 Every connection needs a file descriptor. If the system allows fewer than you need, raise the limit first, for example with `ulimit -n 20000`. The server says so once, with `E007`, when connections have to wait for that reason.
 
@@ -81,7 +86,7 @@ printf 'type,client,tx,amount\nbad\n' | nc -N 127.0.0.1 7878
 
 - **It does not know who is sending.** There is no login and no encryption, so anyone who can connect can send for any client, and take over from the connection that did. It listens on this machine only unless told otherwise.
 - **It does not log single rows, or why a connection failed.** The answers that the sender receives are the record.
-- **It does not limit a single sender.** One machine can take all 10,000 places, and thousands of connections that send without waiting slow down the answers for everyone. On a public address, put a limit per sender in front.
+- **It does not stop many machines together.** The limits hold for each address, so ten of them can still take all 10,000 places. Everyone behind one shared address also shares its limits.
 - **It does not check that ids are unique.** Only a repeat of the same kind of row for the same client is sure to be noticed. The input guarantees unique ids.
 - **It runs once per database.** A second server on the same file stops with `E008`, because each server keeps its balances in memory. To use several servers, give each its own database and always send a client to the same server.
 - **It never forgets.** Its memory grows with every deposit and withdrawal, and its database and start time with every applied row.
@@ -99,6 +104,7 @@ SCENARIO_CLIENTS=3000 cargo test --release -p server --test scenarios -- --nocap
 |---|---|
 | A business day on three servers | Clients keep losing their connection before an answer arrives, also on dispute steps. Every answer and balance is right, and the command-line program gives the same accounts for all rows in one file. A second server on a used database is refused. |
 | Crashes and restarts | One server is killed twice and one restarted. Clients continue where they were, every payment counts exactly once, and the third server notices nothing. |
+| A runaway sender | One machine sends as fast as it can on up to 1,000 connections. It gets no more than its rate, and the others get their answers. |
 | Hostile senders | Web requests, endless lines, binary data, cut-off rows, silence and floods change no balance and interrupt nobody. |
 
 The test needs at least one open file per client, and each server one per client of its own.
@@ -115,4 +121,4 @@ cargo run --release -p server --example load -- 127.0.0.1:7878 5000 200
 cargo run --release -p server --example load -- 127.0.0.1:7878 10000 50
 ```
 
-The arguments are the address, the number of connections and the rows on each. Raise `ulimit -n` in both terminals, and start the server with a new database file for every run, because it refuses ids it has seen. Every row deposits 1, so after stopping the server, the `total` of every client must equal the number of rows on each connection.
+The arguments are the address, the number of connections and the rows on each. On Linux the example connects from 100 local addresses, because the server limits each one. Elsewhere it has one address and cannot open more than 1,000 connections. Raise `ulimit -n` in both terminals, and start the server with a new database file for every run, because it refuses ids it has seen. Every row deposits 1, so after stopping the server, the `total` of every client must equal the number of rows on each connection.
