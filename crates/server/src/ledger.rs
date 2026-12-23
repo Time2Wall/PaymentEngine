@@ -195,8 +195,9 @@ impl Ledger {
     }
 }
 
-/// A panic elsewhere must not stop every later connection. The data is still
-/// sound, because the engine changes an account only after every check.
+/// Never finds a poisoned lock in the real program, because a panic ends it at once, see
+/// `Cargo.toml`. A thread that carried on could answer from a payment that was applied
+/// but not recorded.
 fn lock(shard: &Mutex<Shard>) -> MutexGuard<'_, Shard> {
     shard.lock().unwrap_or_else(PoisonError::into_inner)
 }

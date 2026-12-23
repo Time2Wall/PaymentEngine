@@ -1,6 +1,6 @@
 # Decisions
 
-Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why. The first five are business rules, the other six are about the server.
+Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why. The first five are business rules, the other seven are about the server.
 
 ## 1. Only deposits can be disputed
 
@@ -69,3 +69,9 @@ This fits one machine and trusted senders. For outside partners, an HTTPS interf
 If saving takes longer than 30 seconds, the server ends with `E008` instead of letting every sender wait without end. No confirmed payment is lost, and the rows it could not save were never confirmed. For any other wait that takes too long, a second Ctrl-C or SIGTERM ends the server at once.
 
 **Trade-off:** the server does not start itself again. That is the job of a service manager such as systemd, which also sees when it keeps failing. A disk that only pauses for longer than 30 seconds stops the server too, so storage with longer pauses needs a higher `disk` in `Limits`, in the server's code. And if the operating system itself is stuck on a broken disk, the process can only disappear when the system lets go of it.
+
+## 12. A panic ends the program
+
+A panic is a mistake in the program. The thread may have stopped halfway, for example with a payment applied but not recorded, while it held a lock that others need. So the whole program ends at once instead of carrying on with what is left in memory. The server's next start restores every payment it had confirmed.
+
+**Trade-off:** one mistake disconnects everyone, not only the sender who met it. For payments, being away for a moment is better than answers that the database does not support.

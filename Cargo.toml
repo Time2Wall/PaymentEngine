@@ -29,6 +29,13 @@ unwrap_used = "deny"
 # times faster and keeps the overflow checks.
 [profile.dev]
 opt-level = 1
+panic = "abort"
+
+# A panic is a mistake in the program, so nothing it left in memory can be trusted. The
+# server starts again from its database, which holds every payment it confirmed. Tests
+# ignore this setting.
+[profile.release]
+panic = "abort"
 
 [package]
 name = "payments-engine"
