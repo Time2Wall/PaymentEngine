@@ -6,7 +6,7 @@ Takes transactions over TCP from many connections at once. It saves every paymen
 cargo run --release -p server -- 127.0.0.1:7878 payments.db > accounts.csv
 ```
 
-Both arguments are optional, and these are their defaults. The first build takes longer, because it compiles SQLite and needs a C compiler. Ctrl-C or SIGTERM stops it: it accepts no one new, lets each connection finish its current row, gives it a few seconds to receive its answers (see [Limits](#limits)), and then prints all accounts. The next start continues with them.
+Both arguments are optional, and these are their defaults. The first build takes longer, because it compiles SQLite and needs a C compiler. Ctrl-C or SIGTERM stops it: it accepts no one new, lets each connection finish its current row, gives it a few seconds to receive its answers (see [Limits](#limits)), and then prints all accounts. The next start continues with them. A second Ctrl-C or SIGTERM ends it at once, without printing. That is as safe as a crash: every payment it had confirmed is still there.
 
 ## Protocol
 

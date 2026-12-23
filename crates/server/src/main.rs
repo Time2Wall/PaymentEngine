@@ -3,13 +3,19 @@
 //! The accounts are kept in a database, so the next start continues with them.
 //! `log.rs` holds everything it can write to standard error.
 
-use std::{env, io, net::SocketAddr, path::Path, process::ExitCode};
+use std::{
+    env, io,
+    net::SocketAddr,
+    path::Path,
+    process::{self, ExitCode},
+};
 
 use server::{Limits, Message, log};
 use tokio::{
     net::{TcpListener, TcpSocket},
     runtime::Runtime,
     signal,
+    sync::oneshot,
 };
 
 /// Reachable from this machine only, because senders are not authenticated.
@@ -88,26 +94,59 @@ fn listen(address: SocketAddr, connections: usize) -> io::Result<TcpListener> {
     socket.listen(u32::try_from(connections).unwrap_or(u32::MAX))
 }
 
-/// Completes on Ctrl-C, or on the signal that service managers send.
-#[cfg(unix)]
+/// Completes on the first signal. The second one ends the program at once, whatever it
+/// is waiting for. Like a crash, that loses nothing that was confirmed.
 fn stop_signal() -> io::Result<impl Future<Output = ()>> {
-    use signal::unix::{SignalKind, signal};
-
-    let mut interrupt = signal(SignalKind::interrupt())?;
-    let mut terminate = signal(SignalKind::terminate())?;
-    Ok(async move {
-        tokio::select! {
-            _ = interrupt.recv() => {}
-            _ = terminate.recv() => {}
-        }
+    let mut signals = Signals::new()?;
+    let (first, stop) = oneshot::channel();
+    tokio::spawn(async move {
+        signals.next().await;
+        first.send(()).ok();
+        signals.next().await;
+        process::exit(1);
+    });
+    Ok(async {
+        stop.await.ok();
     })
 }
 
-/// Completes on Ctrl-C.
-#[cfg(not(unix))]
-#[expect(clippy::unnecessary_wraps, reason = "the Unix version can fail")]
-fn stop_signal() -> io::Result<impl Future<Output = ()>> {
-    Ok(async {
-        signal::ctrl_c().await.ok();
-    })
+/// Ctrl-C, and the signal that service managers send.
+#[cfg(unix)]
+struct Signals {
+    interrupt: signal::unix::Signal,
+    terminate: signal::unix::Signal,
+}
+
+#[cfg(unix)]
+impl Signals {
+    fn new() -> io::Result<Self> {
+        use signal::unix::{SignalKind, signal};
+
+        Ok(Self {
+            interrupt: signal(SignalKind::interrupt())?,
+            terminate: signal(SignalKind::terminate())?,
+        })
+    }
+
+    async fn next(&mut self) {
+        tokio::select! {
+            _ = self.interrupt.recv() => {}
+            _ = self.terminate.recv() => {}
+        }
+    }
+}
+
+/// Ctrl-C.
+#[cfg(windows)]
+struct Signals(signal::windows::CtrlC);
+
+#[cfg(windows)]
+impl Signals {
+    fn new() -> io::Result<Self> {
+        signal::windows::ctrl_c().map(Self)
+    }
+
+    async fn next(&mut self) {
+        self.0.recv().await;
+    }
 }

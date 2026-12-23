@@ -924,6 +924,40 @@ fn a_failed_start_says_why() {
     assert_eq!(status, 1);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_second_signal_ends_a_server_that_is_stuck() {
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    let mut program = Program::start(&database);
+    let mut input = HEADER.to_owned();
+    for client in 1..=5_000 {
+        writeln!(input, "deposit,{client},{client},1").unwrap();
+    }
+    program.exchange(&input);
+
+    let id = program.process.id().to_string();
+    let signal = || assert!(Command::new("kill").arg(&id).status().unwrap().success());
+    signal();
+    // The accounts are more than a pipe holds, and nobody reads them.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(program.process.try_wait().unwrap().is_none());
+    signal();
+    let since = Instant::now();
+    let status = loop {
+        if let Some(status) = program.process.try_wait().unwrap() {
+            break status;
+        }
+        assert!(since.elapsed() < PATIENCE, "still running");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(status.code(), Some(1));
+
+    let (output, _) = Program::start(&database).stop();
+    // One line for each client, and the header.
+    assert_eq!(output.lines().count(), 5_001);
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn accounts_that_cannot_be_printed_are_e004_and_stay_in_the_database() {
