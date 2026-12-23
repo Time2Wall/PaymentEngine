@@ -39,13 +39,13 @@ Smaller ones:
 - The columns are in the order `type, client, tx, amount`. Capital letters are accepted, and so are extra commas at the end of a line, also in the header.
 - A line has at most 1,024 bytes. A longer one is skipped, or stops the run if it is the header.
 - A field may have quotes around it, as in `"deposit","1","1","5.0"`. A row with a stray quote or a comma inside quotes is skipped, and the rows after it still count.
-- The server is stricter: it accepts no quotes and no capital letters.
+- The server and the simulator are stricter: they accept no quotes and no capital letters.
 
 ## How I know it is correct
 
 1. **Types rule mistakes out.** An `Amount` can only be made by parsing a valid one. A dispute has no amount field to misuse. The total is calculated from available and held, so the three cannot disagree.
 2. **Unit tests cover every rule** and every reason to refuse a transaction, and check that a refusal leaves balances, locks and deposits untouched.
-3. **Fixtures run through the real program.** `tests/fixtures` holds sample inputs with their expected output: disputes, odd spacing, and bad rows in the middle of a file. `tests/cli.rs` also covers Windows line endings, exit codes and failed reads and writes.
+3. **Fixtures run through the real program.** `tests/fixtures` holds sample inputs with their expected output: disputes, odd spacing, quotes, capital letters, and bad rows in the middle of a file. `tests/cli.rs` also covers Windows line endings, lines that are too long, exit codes and failed reads and writes.
 4. **The server is tested over real connections.** `crates/server/tests` sends mixed payments on many connections at once and expects the accounts that one engine gives. It also kills the program in the middle of a flood of payments, starts it again, and checks that nothing confirmed is missing. A disk that is slow must not stop the server, and one that hangs must.
 5. **Real use is played through.** Three servers, each with its own database, take payments from many clients at once: ordinary ones, disputes, fraud and broken software. Clients lose their connections, servers are killed and restarted in the middle, and hostile senders and one that never pauses join in. Every client's answers and final balance must match values written down without the engine.
 
@@ -89,13 +89,13 @@ A fatal error stops the run before any account is printed, unless printing itsel
 | E003 | the header is not the expected one | 1 |
 | E004 | the output cannot be written | 1 |
 
-The programs never write amounts, balances, ids or file names to standard error. Lints allow each program to log in one place only. The tests that run a program compare what it logs with the list in [tests/log](tests/log/mod.rs), so an unknown message fails the build when a test causes it. The build also checks the dependencies for known vulnerabilities. Cargo itself prints the command it runs, unless you use `cargo run -q`. The types that hold money or ids cannot be printed for debugging outside tests.
+The programs never write amounts, balances, ids or file names to standard error. Lints allow each program to log in one place only. The tests that run a program compare what it logs with the list in [tests/log](tests/log/mod.rs), so an unknown message fails the build when a test causes it. The steps in `.github/workflows/ci.yml` also check the dependencies for known vulnerabilities, with `cargo audit`. Cargo itself prints the command it runs, unless you use `cargo run -q`. The types that hold money or ids cannot be printed for debugging outside tests.
 
 There is no `unsafe` code. Lints reject `unwrap`, `expect`, `panic!`, indexing and unchecked arithmetic outside tests, with two explained exceptions.
 
 ## Memory and speed
 
-Rows are streamed, so the file is never held in memory. What grows is the record of accepted deposits, because any of them may still be disputed: about 42 bytes each at 10 million deposits. The record is split into many small tables, because a table that grows moves everything it holds, and one transaction would have to wait for it. There can be at most 65,536 accounts. Three million rows, half of them deposits, take a few seconds and about 80 MB on a 4-core machine with `cargo run`.
+Rows are streamed, so the file is never held in memory. What grows is the record of accepted deposits, because any of them may still be disputed: about 42 bytes each at 10 million deposits. The record is split into many small tables, because a table that grows moves everything it holds, and one transaction would have to wait for it. There can be at most 65,536 accounts. Three million rows, half of them deposits, take a few seconds and about 65 MB on a 4-core machine with `cargo run`.
 
 Known limits:
 
@@ -124,10 +124,10 @@ cargo run --release -p server -- 127.0.0.1:7878 payments.db > accounts.csv
 | 5,000 | 1,000,000 | 6.2 s | 28 ms | 63 ms |
 | 10,000 | 500,000 | 3.3 s | 54 ms | 113 ms |
 
-Each sender waited for an answer before sending its next row. All totals were exact, and memory stayed below 80 MB. This was one run each, with the senders on the same 4-core machine. The times depend on how fast its disk confirms a write; a small write and sync took about 0.1 ms on this one. [crates/server](crates/server/README.md) describes the protocol, the limits and how to repeat the measurement.
+Each sender waited for an answer before sending its next row. All totals were exact, and memory peaked at about 80 MB. This was one run each, with the senders on the same 4-core machine. The times depend on how fast its disk confirms a write; a small write and sync took about 0.1 ms on this one. [crates/server](crates/server/README.md) describes the protocol, the limits and how to repeat the measurement.
 
 [LEFT_OUT.md](LEFT_OUT.md) says what the server does not have on purpose, such as a standby server, a login and encryption, and what it would take to add it.
 
 ## Use of AI
 
-The project was built with AI assistance. [See more details](docs/ai-workflow.html).
+The project was built with AI assistance. [docs/ai-workflow.html](docs/ai-workflow.html) shows how. Download it and open it in a browser.
