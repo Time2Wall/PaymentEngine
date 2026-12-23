@@ -6,7 +6,7 @@ Reads a CSV file of transactions, applies them to client accounts in order, and 
 cargo run -- transactions.csv > accounts.csv
 ```
 
-Rust 1.100.1 is pinned in `rust-toolchain.toml`, and `rustup` installs it on the first build. To try the program on sample data, use a file from `tests/fixtures`:
+It builds with Rust 1.85 or newer. Its tests need 1.87, and the optional server needs 1.91. To try the program on sample data, use a file from `tests/fixtures`:
 
 ```sh
 cargo run -- tests/fixtures/disputes.csv
@@ -28,7 +28,7 @@ cargo run -- tests/fixtures/disputes.csv
 
 ## Assumptions
 
-Five business rules could reasonably have gone another way. [DECISIONS.md](DECISIONS.md) gives the reason and the trade-off for each, and for seven choices in the server. In short: only deposits can be disputed, a dispute may push available funds below zero, a locked account refuses deposits and withdrawals but still settles its disputes, a resolved deposit can be disputed again, and the client on a dispute must own the deposit.
+Five business rules could reasonably have gone another way. [DECISIONS.md](DECISIONS.md) gives the reason and the trade-off for each, and for seven choices in the server. In short: only deposits can be disputed, a dispute may push available funds below zero, a locked account refuses deposits and withdrawals but still takes disputes, resolves and chargebacks on its earlier deposits, also new disputes, a resolved deposit can be disputed again, and the client on a dispute must own the deposit.
 
 Smaller ones:
 
@@ -36,8 +36,10 @@ Smaller ones:
 - An amount is greater than zero and has at most four decimal places. `1.50000` is accepted as 1.5. `1.00001` is skipped, not rounded.
 - A valid deposit or withdrawal opens an account for a new client even if it is then refused. A dispute, resolve or chargeback never does.
 - An amount on a dispute, resolve or chargeback is ignored.
-- Column names and transaction types are lower case, and the columns are in the order `type, client, tx, amount`.
-- Quoted fields are not supported. No field needs quotes, and with them enabled one stray quote would swallow the rest of the file.
+- The columns are in the order `type, client, tx, amount`. Capital letters are accepted, and so are extra commas at the end of a line, also in the header.
+- A line has at most 1,024 bytes. A longer one is skipped, or stops the run if it is the header.
+- A field may have quotes around it, as in `"deposit","1","1","5.0"`. A row with a stray quote or a comma inside quotes is skipped, and the rows after it still count.
+- The server is stricter: it accepts no quotes and no capital letters.
 
 ## How I know it is correct
 
@@ -69,7 +71,7 @@ A bad row never stops the run. It is skipped, and standard error gets one line p
 
 | Code | The row was skipped because |
 |---|---|
-| R001 | its type, client or transaction id is not valid, or it has extra values |
+| R001 | its type, client or transaction id is not valid, it has extra values, or it is too long |
 | R002 | its amount is missing, not positive, too precise or too large |
 | R003 | the available funds are too low |
 | R004 | the account is locked |
@@ -98,7 +100,6 @@ Rows are streamed, so the file is never held in memory. What grows is the record
 Known limits:
 
 - Four billion deposits would not fit in memory. That needs a store on disk, or a time limit on disputes.
-- A single line has no length limit in the command-line program. The server has one.
 - A file cut off in the middle of its last row can still look valid. The server does not have this problem, because it only applies rows that end with a line break.
 
 ## Many connections at once

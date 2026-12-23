@@ -14,11 +14,13 @@ If the client has already withdrawn the deposit, available goes below zero. The 
 
 **Trade-off:** balances can be negative. Ignoring the dispute instead would reward anyone who withdraws quickly enough, which is the fraud that disputes exist to catch.
 
-## 3. A locked account takes no new money movements, but open matters can finish
+## 3. A locked account takes no deposits or withdrawals, but its deposits can still be disputed
 
-After a chargeback the account rejects deposits and withdrawals. Disputes, resolves and chargebacks on its earlier deposits still apply.
+After a chargeback the account rejects deposits and withdrawals. Disputes, resolves and chargebacks on its earlier deposits still apply, including new disputes, because a payer can still reverse a payment after the account is frozen.
 
-**Trade-off:** a locked account's balances can still change. Freezing everything would leave open disputes without an outcome.
+For example, someone deposits 100 and 50 with stolen cards, and both deposits are charged back. The first chargeback locks the account. The second one still counts, so the total ends at 0. If it were ignored, the account would still show 50 that has gone back to the payer.
+
+**Trade-off:** a locked account's balances can still change. Freezing everything would leave open disputes without an outcome, and their funds held forever.
 
 ## 4. A resolved deposit can be disputed again, a charged-back one cannot
 
@@ -58,7 +60,7 @@ The database keeps every answered row with its time, connection and answer, so e
 
 ## 10. The server takes plain CSV rows over TCP
 
-A sender opens a connection and sends the same rows as in a file. The server and the command-line program therefore share one parser and one set of rules, and the server can be tried by hand with `nc`. TCP can cut a row anywhere, so a row counts only when its line break has arrived.
+A sender opens a connection and sends the same rows as in a file. The server and the command-line program therefore share one parser and one set of rules, and the server can be tried by hand with `nc`. Only the command-line program also accepts quotes and capital letters, because files come from many tools, while the server stores the text of each row. TCP can cut a row anywhere, so a row counts only when its line break has arrived.
 
 **Trade-off:** the protocol is our own. Every sender has to write a client that follows the [rules for sending again](crates/server/README.md#protocol), and common tools for web services do not understand it. The header is fixed and has no version, so a new column, such as a currency, would break existing senders. There is also no login and no encryption, see [LEFT_OUT.md](LEFT_OUT.md#login).
 
