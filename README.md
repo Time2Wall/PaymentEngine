@@ -129,4 +129,4 @@ Each sender waited for an answer before sending its next row. All totals were ex
 
 ## Use of AI
 
-This project was built with AI assistance. Claude, directed by me, planned the work, wrote the code, tests and documentation, and reviewed them for security, privacy, data integrity, reliability, availability, scalability and maintainability. I chose the technology and scope and decided the business rules. The record of prompts and outputs is supplied with the submission.
+The project was built with AI assistance. [See more details](docs/ai-workflow.html).

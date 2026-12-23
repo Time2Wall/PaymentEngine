@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Development and review workflow</title>
+<meta name="claude:search" content="A workflow diagram of how a small payments engine was built with AI agents: who planned, who wrote the code, which reviewers checked each version, what they found, and where a person decided. A swimlane flow chart above a table of review results.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root { color-scheme: light dark;
+  --bg: light-dark(#f7f4ee, #16152b); --surface: light-dark(#ffffff, #211f3d); --ink: light-dark(#211f3d, #f4f1eb);
+  --muted: light-dark(#4b4a66, #b9b6cf); --line: light-dark(#d6d1c7, #4b4a66); --accent: light-dark(#2a2a5c, #c9c5e4);
+  --on-accent: light-dark(#ffffff, #16152b); --soft: light-dark(#efecf7, #2a2a5c); --ok: light-dark(#0d665d, #4fc2b4); --bad: light-dark(#c2301c, #ff9c86); }
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Sora", system-ui, sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 56px; display: grid; gap: 40px; }
+h1 { font-size: clamp(1.7rem, 4vw, 2.3rem); line-height: 1.1; font-weight: 600; margin: 0 0 10px; text-wrap: balance; }
+h2 { font-size: 1.3rem; font-weight: 600; margin: 0 0 6px; }
+h3 { font-size: 1rem; font-weight: 600; margin: 0; }
+p { margin: 0; max-width: 68ch; }
+.muted { color: var(--muted); }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+figcaption { color: var(--muted); font-size: .875rem; margin-top: 12px; max-width: 80ch; }
+#flow { display: block; width: 100%; height: auto; }
+#flow text { font-family: inherit; fill: var(--ink); font-size: 14px; }
+#flow .t { font-weight: 600; } #flow .s { font-size: 12.5px; fill: var(--muted); }
+#flow .lane { fill: var(--bg); } #flow .box { fill: var(--surface); stroke: var(--ink); stroke-width: 1.4; }
+#flow .gate { fill: var(--accent); stroke: var(--accent); } #flow .gate ~ text { fill: var(--on-accent); }
+#flow path { fill: none; stroke: var(--ink); stroke-width: 1.5; } #flow .back { stroke: var(--bad); }
+#flow .dash { stroke-dasharray: 5 4; } #flow marker path { stroke: none; fill: var(--ink); } #flow marker .r { fill: var(--bad); }
+#flow .bk { fill: var(--bad); }
+#steps { display: none; list-style: none; margin: 0; padding: 0; }
+#steps li { border-left: 2px solid var(--line); padding: 0 0 18px 16px; }
+#steps li:last-child { padding-bottom: 0; }
+#steps b { display: block; font-weight: 600; } #steps span { display: block; font-size: .875rem; color: var(--muted); }
+#steps .gate { border-left: 6px solid var(--accent); padding-left: 12px; }
+@media (max-width: 680px) { #flow { display: none; } #steps { display: block; } }
+.row { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 8px 24px; padding: 18px 0; border-top: 1px solid var(--line); }
+@media (max-width: 680px) { .row { grid-template-columns: minmax(0, 1fr); } }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; padding: 0; list-style: none; }
+.chips li { font-size: .8125rem; border: 1px solid; border-radius: 6px; padding: 2px 8px; }
+.ok { color: var(--ok); } .bad { color: var(--on-accent); background: var(--bad); border-color: var(--bad) !important; font-weight: 600; }
+.none { color: var(--muted); border-style: dashed !important; } .note { color: var(--ink); }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 32px; }
+ul.text { margin: 8px 0 0; padding-left: 20px; } ul.text li { margin: 8px 0; }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>One AI wrote the code, others tried to break it, and a person approved it</h1>
+  <p class="muted">How the payments engine was built on 22 and 23 December 2026. Separate agents reviewed the code, and the cause of each failed review was fixed.</p>
+</header>
+
+<section>
+  <h2>The path of one card</h2>
+  <figure>
+    <svg id="flow" viewBox="0 0 840 894" role="img" aria-label="Flow chart in three lanes: Denys, the Claude threads that plan and build, and separate review agents. A card needs Denys twice: to approve it and to accept it."></svg>
+    <ol id="steps"></ol>
+    <figcaption>The two marked steps are the only two points where a card could not move without Denys. By the rules, a fail from security, privacy or data integrity has to be fixed and reviewed again. That was done for the server. For the simulator’s privacy fix it was done only after the card was accepted.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>What each review found</h2>
+  <p class="muted" style="margin-bottom:16px">Each reviewer worked in its own session and read the same specification. “Pass” often came with smaller findings.</p>
+  <div id="reviews"></div>
+</section>
+
+<section class="two">
+  <div>
+    <h2>Direct work after the workflow</h2>
+    <p style="margin-top:8px">Once the main functionality was built and reviewed, Denys worked on the code directly through Claude Code in the terminal (CLI). This meant running various probes, analyzing the code, asking questions about it, and instructing the AI to make changes.</p>
+  </div>
+</section>
+</main>
+<script>
+{
+  // Boxes: lane (0 Denys, 1 threads, 2 agents), row, title, detail, gate
+  const X = [140, 420, 700], W = 224, H = 64, Y = r => 62 + r * 104;
+  const boxes = [
+    [0, 0, "Gives the brief", "requirements and rules"],
+    [1, 0, "Planning thread", "writes the design"],
+    [2, 0, "Four design reviewers", "read it before any code"],
+    [1, 1, "Planning thread", "writes the plan and cards"],
+    [0, 1, "Denys approves", "answers five business rules", 1],
+    [1, 2, "Build thread", "takes the card"],
+    [2, 2, "Planner", "for the engine and the server"],
+    [1, 3, "Build thread", "writes code and tests"],
+    [2, 4, "Reviewers", "five, and six since 23 December"],
+    [1, 5, "Build thread", "fixes what they found"],
+    [1, 6, "Build thread", "checks pass, hands in"],
+    [0, 6, "Denys accepts", "the next card opens", 1],
+    [1, 7, "Merged to main", "after the last card"],
+  ];
+  const L = i => X[i] - W / 2, R = i => X[i] + W / 2, M = r => Y(r) + H / 2, B = r => Y(r) + H;
+  const arrows = [
+    `M${R(0)} ${M(0)}H${L(1) - 3}`, `M${R(1)} ${M(0)}H${L(2) - 3}`,
+    `M${X[2]} ${B(0)}V${M(1)}H${R(1) + 3}`, `M${L(1)} ${M(1)}H${R(0) + 3}`,
+    `M${X[0]} ${B(1)}V${M(2)}H${L(1) - 3}`,
+    `M${R(1)} ${M(2) - 12}H${L(2) - 3}`, `M${L(2)} ${M(2) + 12}H${R(1) + 3}`,
+    `M${X[1]} ${B(2)}V${Y(3) - 3}`, `M${R(1)} ${M(3)}H${X[2]}V${Y(4) - 3}`,
+    `M${X[1]} ${B(5)}V${Y(6) - 3}`, `M${L(1)} ${M(6)}H${R(0) + 3}`, `M${X[0]} ${B(6)}V${M(7)}H${L(1) - 3}`,
+  ];
+  const t = (x, y, s, c = "s", a = "middle") => `<text x="${x}" y="${y}" class="${c}" text-anchor="${a}">${s}</text>`;
+  document.getElementById("flow").innerHTML =
+    `<defs><marker id="a" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>
+     <marker id="b" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path class="r" d="M0 0L8 4L0 8z"/></marker></defs>` +
+    ["Denys", "Claude threads", "Separate agents"].map((s, i) =>
+      `<rect class="lane" x="${X[i] - 132}" y="8" width="264" height="878" rx="8"/>` + t(X[i], 36, s, "t")).join("") +
+    arrows.map(d => `<path d="${d}" marker-end="url(#a)"/>`).join("") +
+    `<path class="back" d="M${X[2]} ${B(4)}V${M(5) - 12}H${R(1) + 3}" marker-end="url(#b)"/>` +
+    `<path class="dash" d="M${R(1)} ${M(5) + 12}H${X[2] + 60}V${B(4) + 3}" marker-end="url(#a)"/>` +
+    t(X[2] - 8, B(4) + 24, "findings", "s bk", "end") + t(X[2], M(5) + 32, "read again after a fix") +
+    t(X[1], Y(4) + 28, "tests, format and lint") + t(X[1], Y(4) + 46, "run on every change") +
+    boxes.map(([l, r, a, b, g]) => `<g><rect class="box${g ? " gate" : ""}" x="${L(l)}" y="${Y(r)}" width="${W}" height="${H}" rx="8"/>` +
+      t(X[l], Y(r) + 27, a, "t") + t(X[l], Y(r) + 47, b, g ? "g" : "s") + `</g>`).join("");
+  document.getElementById("steps").innerHTML = boxes.map(([l, , a, b, g]) =>
+    `<li${g ? ' class="gate"' : ""}><b>${a}</b><span>${b}</span></li>`).join("");
+
+  // Results per reviewer: p pass, f fail, - did not run, n advice only
+  const names = ["Security", "Privacy", "Data integrity", "Reliability", "Maintainability", "Availability"];
+  const label = { p: "pass", f: "fail", "-": "not run", n: "advice" }, cls = { p: "ok", f: "bad", "-": "none", n: "note" };
+  const reviews = [
+    ["Design", "before any code", "nn-n-", "Error texts from libraries could have leaked amounts. An empty file needed a rule. A fourth reviewer, for speed, asked for amounts to be read as text so that they stay exact."],
+    ["Engine", "PAYM-3", "ppppp", "A very long amount crashed the program in a debug build. It is now refused, with a test."],
+    ["Command-line program", "PAYM-4", "ppppp", "Nothing tested a read error in the middle of a file. Without it, partial balances could one day look complete. That test now exists."],
+    ["Simulator", "PAYM-5", "pfppp", "While the page was loading, its form could put an amount into the web address, and so into a server log."],
+    ["Server, first version", "PAYM-9", "ppfff", "Stopping the server under load lost answers for payments it had already applied. Tests named on the card were missing."],
+    ["Server, fix for stopping", "PAYM-9", "--fp-", "The code was right, but one README sentence promised more than it did."],
+    ["Server with SQLite", "PAYM-9", "ppppp", "Some database names confirmed payments without saving them. The backup advice could lose payments after a crash. One busy sender could slow the others."],
+    ["Server, last fixes", "PAYM-9", "ppp--", "Two documentation gaps and one ignore rule."],
+    ["Simulator, privacy fix", "PAYM-5, after acceptance", "-p---", "The leak is gone, also when the page is still loading. One small display error while the engine loads was fixed afterwards."],
+    ["Server, three late commits", "PAYM-9, after acceptance", "ppp--", "The server is correct. One test could miss a failed insert, and caught some other mistakes only part of the time. It is now two stricter tests."],
+    ["Whole project", "23 December, after acceptance", "pppppp", "A new reviewer for availability and scalability joined. After a restart, many senders had to queue to reconnect; they now get in at once. Several documents were corrected."],
+    ["Usage scenarios", "PAYM-10", "pppppp", "The new test never repeated a dispute step, never lost a connection while the server kept running, and could hang. All three are fixed."],
+    ["Usage scenarios, second version", "PAYM-10", "--fp--", "The test was right, but the README promised too much about rows that are sent again."],
+    ["Usage scenarios, README fixes", "PAYM-10, two rounds", "--f---", "The first new wording still said too much about deposits and withdrawals. The second one passed."],
+    ["Rows on an older connection", "PAYM-11", "pppppp", "After a lost connection, a late copy of a dispute could still count. The server now refuses it. Two summaries promised this without its condition."],
+    ["Limits, audit trail and log checks", "PAYM-12 to 14", "pppppp", "Connecting had no rate and could fill the disk with records. A log line on a rarely used path was not checked. Old connections could slow a client's new one down."],
+    ["Limits, audit trail and log checks, fixes", "PAYM-12 to 14", "ppp---", "The fixes hold. One log message still had room for free text, and three sentences were too strong. Both are corrected."],
+    ["Test evidence", "PAYM-15", "ppp---", "No wrong result. Some checks on the page were weaker than their text, and three business cases were missing. Both are corrected."],
+  ];
+  document.getElementById("reviews").innerHTML = reviews.map(([a, b, r, f]) =>
+    `<div class="row"><div><h3>${a}</h3><span class="muted">${b}</span></div><div><ul class="chips">` +
+    names.slice(0, r.length).map((n, i) => `<li class="${cls[r[i]]}">${n}: ${label[r[i]]}</li>`).join("") + `</ul><p>${f}</p></div></div>`).join("");
+}
+</script>
+</body>
+</html>
