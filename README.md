@@ -101,7 +101,7 @@ cargo run --release -p server -- 127.0.0.1:7878 payments.db > accounts.csv
 
 - **Concurrent.** Accounts are split by client into 16 parts, each behind its own lock. A lock is held only while one transaction is calculated, never while waiting for the network.
 - **Reliable.** Every row is answered, so a sender knows how far it got. If a sender waits for each answer, a row it sends again after a lost connection never counts twice, because the server refuses what is left on a client's older connection. The [server README](crates/server/README.md#protocol) says how to send again safely. When the server stops, senders get a few seconds to read their last answers.
-- **Audited.** Every answer, also a refusal, is recorded with its time and connection. The database refuses `UPDATE` and `DELETE` on these records.
+- **Audited.** Every answered row, also a refused one, is recorded with its time and connection. The database refuses `UPDATE` and `DELETE` on these records.
 - **Durable.** A row is answered only after it is saved in a SQLite database. After a crash or a power cut, the server starts with every payment it had confirmed.
 - **Protected.** The number of connections, the length of a line and the time a sender may take are limited, so one bad connection cannot hold up the rest. Each address and each client also has a rate. When one machine sent as fast as it could on 900 connections, 900 other clients needed 1.8 seconds for their payments instead of 1.6. Without the limits it was 7.
 

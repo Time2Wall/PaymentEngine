@@ -46,12 +46,12 @@ When a connection breaks, its last row may still be on the server while the send
 
 ## 8. A sender that is too fast is slowed down, not refused
 
-Each address and each client has a rate. Above it, the server reads more slowly, so every row is still applied and in order. Only new connections above a limit are refused, because they carry no payments yet.
+Each address and each client has a rate. Above it, the server reads more slowly, so every row still gets its answer, in order. Only new connections above a limit are refused, because they carry no payments yet.
 
 **Trade-off:** everyone behind one shared address shares its rate, and a very busy client slows down others on the same connection. Refusing rows instead would make every sender handle one more kind of failure.
 
-## 9. Every answer is recorded, also a refusal
+## 9. Every answered row is recorded, also a refused one
 
-The database keeps every answered row with its time, connection and answer, so each balance and each refusal can be explained later. The text of an unreadable row is left out, because it could contain anything.
+The database keeps every answered row with its time, connection and answer, so each balance can be explained later. For a refused row that could not be read, only the refusal is kept, not its text, because that could contain anything.
 
 **Trade-off:** the database grows with refused rows too, and nothing is ever deleted. Finding one client's history reads the whole table, because an index would slow down every payment.
