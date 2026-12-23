@@ -350,7 +350,7 @@ const DECISIONS = {
   1: "Decision 1: only deposits can be disputed. A withdrawal has already left the account, so there is nothing to hold.",
   "1b": "Decision 1: the server remembers withdrawal ids, because a sender may repeat a row after a lost connection.",
   2: "Decision 2: a dispute holds the full amount, even if the money is gone. Otherwise withdrawing quickly would be rewarded, which is the fraud that disputes exist to catch.",
-  3: "Decision 3: a locked account takes no deposits or withdrawals, but its open disputes can still finish.",
+  3: "Decision 3: a locked account takes no deposits or withdrawals, but its earlier deposits can still be disputed, resolved and charged back.",
   4: "Decision 4: a resolved deposit can be disputed again. A charged-back one cannot, because the money has been returned.",
   5: "Decision 5: the client must match. Guessing the owner would let a record for one client freeze another client's money.",
 };

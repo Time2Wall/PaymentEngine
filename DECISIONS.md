@@ -14,11 +14,13 @@ If the client has already withdrawn the deposit, available goes below zero. The 
 
 **Trade-off:** balances can be negative. Ignoring the dispute instead would reward anyone who withdraws quickly enough, which is the fraud that disputes exist to catch.
 
-## 3. A locked account takes no new money movements, but open matters can finish
+## 3. A locked account takes no deposits or withdrawals, but its deposits can still be disputed
 
-After a chargeback the account rejects deposits and withdrawals. Disputes, resolves and chargebacks on its earlier deposits still apply.
+After a chargeback the account rejects deposits and withdrawals. Disputes, resolves and chargebacks on its earlier deposits still apply, including new disputes, because a payer can still reverse a payment after the account is frozen.
 
-**Trade-off:** a locked account's balances can still change. Freezing everything would leave open disputes without an outcome.
+For example, someone deposits 100 and 50 with stolen cards, and both deposits are charged back. The first chargeback locks the account. The second one still counts, so the total ends at 0. If it were ignored, the account would still show 50 that has gone back to the payer.
+
+**Trade-off:** a locked account's balances can still change. Freezing everything would leave open disputes without an outcome, and their funds held forever.
 
 ## 4. A resolved deposit can be disputed again, a charged-back one cannot
 
