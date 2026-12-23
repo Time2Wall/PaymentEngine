@@ -32,7 +32,7 @@ use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
     sync::watch,
-    task::JoinSet,
+    task::{JoinSet, block_in_place},
     time::{sleep, timeout},
 };
 
@@ -198,7 +198,8 @@ impl Site {
         let id = self.server.process.id().to_string();
         let kill = Command::new("kill").args([signal, &id]).status();
         assert!(kill.unwrap().success());
-        self.server.process.wait().unwrap();
+        // Clients on this thread must go on, or the server waits for them.
+        block_in_place(|| self.server.process.wait()).unwrap();
         self.server = Program::start(&self.database);
         self.address.send_replace(self.server.address.clone());
     }
