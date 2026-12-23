@@ -1,6 +1,6 @@
 # Decisions
 
-Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why. The first five are business rules, the other four are about the server.
+Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why. The first five are business rules, the other five are about the server.
 
 ## 1. Only deposits can be disputed
 
@@ -55,3 +55,11 @@ Each address and each client has a rate. Above it, the server reads more slowly,
 The database keeps every answered row with its time, connection and answer, so each balance can be explained later. For a refused row that could not be read, only the refusal is kept, not its text, because that could contain anything.
 
 **Trade-off:** the database grows with refused rows too, and nothing is ever deleted. Finding one client's history reads the whole table, because an index would slow down every payment.
+
+## 10. The server takes plain CSV rows over TCP
+
+A sender opens a connection and sends the same rows as in a file. The server and the command-line program therefore share one parser and one set of rules, and the server can be tried by hand with `nc`. TCP can cut a row anywhere, so a row counts only when its line break has arrived.
+
+**Trade-off:** the protocol is our own. Every sender has to write a client that follows the [rules for sending again](crates/server/README.md#protocol), and common tools for web services do not understand it. The header is fixed and has no version, so a new column, such as a currency, would break existing senders. There is also no login and no encryption, see [LEFT_OUT.md](LEFT_OUT.md#login).
+
+This fits one machine and trusted senders. For outside partners, an HTTPS interface with a login and a unique key for each request would be the better choice, and files over HTTPS or SFTP for large batches. The engine would stay as it is, because it has no input or output of its own.

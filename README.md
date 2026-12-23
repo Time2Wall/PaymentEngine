@@ -28,7 +28,7 @@ cargo run -- tests/fixtures/disputes.csv
 
 ## Assumptions
 
-Five business rules could reasonably have gone another way. [DECISIONS.md](DECISIONS.md) gives the reason and the trade-off for each, and for four choices in the server. In short: only deposits can be disputed, a dispute may push available funds below zero, a locked account refuses deposits and withdrawals but still settles its disputes, a resolved deposit can be disputed again, and the client on a dispute must own the deposit.
+Five business rules could reasonably have gone another way. [DECISIONS.md](DECISIONS.md) gives the reason and the trade-off for each, and for five choices in the server. In short: only deposits can be disputed, a dispute may push available funds below zero, a locked account refuses deposits and withdrawals but still settles its disputes, a resolved deposit can be disputed again, and the client on a dispute must own the deposit.
 
 Smaller ones:
 
