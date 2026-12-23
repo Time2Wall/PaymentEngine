@@ -5,10 +5,7 @@ use std::{
     io,
     net::IpAddr,
     path::Path,
-    sync::{
-        Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Mutex, MutexGuard, PoisonError},
     time::{Duration, SystemTime},
 };
 
@@ -16,12 +13,13 @@ use engine::{Account, ByTx, ClientId, Engine, Rejection, Transaction};
 use tokio::{
     sync::{mpsc, oneshot},
     task::{JoinHandle, spawn_blocking},
-    time::{sleep, timeout},
+    time::sleep,
 };
 
 use crate::{
     journal::{DatabaseError, Entry, Journal},
     pace::Pace,
+    progress::Progress,
 };
 
 /// More shards let more threads work at once. A repeated id is noticed within one shard, so
@@ -42,6 +40,8 @@ pub struct Ledger {
     /// The newest connection before this start. Numbers go on from here, so each one
     /// means one connection in the records.
     pub last_connection: i64,
+    /// Moves on while transactions are restored or saved.
+    pub progress: Progress,
 }
 
 #[derive(Default)]
@@ -78,10 +78,10 @@ impl Shard {
 impl Ledger {
     /// Restores the accounts from the database, and starts the thread that writes
     /// to it. The thread ends when the ledger is dropped, or when writing fails.
-    /// `restored` counts the transactions, so that others can see it move on.
+    /// `progress` lets others see that both move on.
     pub fn open(
         database: &Path,
-        restored: &AtomicU64,
+        progress: Progress,
     ) -> Result<(Self, JoinHandle<Result<(), DatabaseError>>), DatabaseError> {
         let journal = Journal::open(database)?;
         let last_connection = journal.last_connection()?;
@@ -90,12 +90,16 @@ impl Ledger {
             shards: Default::default(),
             journal: sender,
             last_connection,
+            progress: progress.clone(),
         };
         journal.replay(|transaction| {
-            restored.fetch_add(1, Ordering::Relaxed);
+            progress.step();
             ledger.shard(transaction).apply(transaction)
         })?;
-        Ok((ledger, spawn_blocking(|| journal.write(entries))))
+        Ok((
+            ledger,
+            spawn_blocking(move || journal.write(entries, &progress)),
+        ))
     }
 
     /// Counts one row of this client, and returns how long it has to wait. A row that
@@ -165,10 +169,10 @@ impl Ledger {
         saved.await.map_err(|_| io::ErrorKind::BrokenPipe.into())
     }
 
-    /// Completes when saving takes longer than `limit`. Otherwise every connection
+    /// Completes when nothing is saved for `limit`, although something waits. Otherwise every connection
     /// would wait for the disk without end, and nobody would be told.
     pub async fn stalled(&self, limit: Duration) {
-        while let Ok(saved) = timeout(limit, self.saved()).await {
+        while let Some(saved) = self.progress.watch(self.saved(), limit).await {
             if saved.is_err() {
                 // The writer failed and will say why, but first it closes the database.
                 // That uses the disk too.
@@ -214,9 +218,10 @@ mod tests {
             shards: Default::default(),
             journal,
             last_connection: 0,
+            progress: Progress::default(),
         };
         let limit = Duration::from_millis(50);
-        let noticed = timeout(Duration::from_secs(10), ledger.stalled(limit)).await;
+        let noticed = tokio::time::timeout(Duration::from_secs(10), ledger.stalled(limit)).await;
         assert!(noticed.is_ok());
     }
 }

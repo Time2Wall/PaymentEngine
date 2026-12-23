@@ -98,7 +98,7 @@ After E001 the exit code is 2, and after E004, E006 or E008 it is 1. E007 does n
 | Time for one line, or for reading answers | 60 seconds | Counts for the whole line, so sending it byte by byte does not extend it. |
 | Time to read the last answers when the server closes a connection | 3 seconds | Closing at once could lose answers that are still on their way. |
 | Time to finish when the server stops | 8 seconds | After that the remaining connections are closed. A slow disk can add to it, because the last payments are still saved. |
-| Time for the disk to answer | 30 seconds | Without a limit, every sender would wait for a disk that never answers. This also holds at the start, but restoring many accounts may take longer as long as it moves on. The server stops with `E008` and prints no accounts, so that a service manager can start it again. That is safe: rows it could not save were never confirmed. |
+| Time for the disk to answer | 30 seconds | Without a limit, every sender would wait for a disk that never answers. This also holds at the start. Slow is not stuck: as long as rows are restored or saved, the time starts again. The server stops with `E008` and prints no accounts, so that a service manager can start it again. That is safe: rows it could not save were never confirmed. |
 
 The rates for lines and rows refuse nothing. Whoever is faster gets a second's worth free, and then the server reads that connection more slowly. So no payment is lost and the order stays. Connecting again does not reset a rate. An IPv6 network of the usual size (/64) counts as one address.
 
@@ -119,7 +119,7 @@ printf 'type,client,tx,amount\nbad\n' | nc -N 127.0.0.1 7878
 - **It does not stop many machines together.** The limits hold for each address, so ten of them can still take all 10,000 places. Everyone behind one shared address also shares its limits.
 - **It does not check that ids are unique.** Only a repeat of the same kind of row for the same client is sure to be noticed. The input guarantees unique ids.
 - **It runs once per database.** A second server on the same file stops with `E008`, because each server keeps its balances in memory. To use several servers, give each its own database and always send a client to the same server.
-- **It never forgets.** Its memory grows with every deposit and withdrawal, and its database and start time with every answered row. One machine at its limits usually adds about 50 MB of records a minute, and up to about 150 MB if it tries to.
+- **It never forgets.** Its memory grows with every deposit and withdrawal, and its database and start time with every answered row. One address at its limits usually adds about 50 MB of records a minute, and up to about 150 MB if it tries to.
 
 ## Playing real use
 

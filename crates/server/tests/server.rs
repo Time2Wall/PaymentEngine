@@ -924,6 +924,46 @@ fn a_failed_start_says_why() {
     assert_eq!(status, 1);
 }
 
+/// Makes saving one row take as long as counting this far.
+fn slow_down(database: &Path, count: u32) {
+    let slow = format!(
+        "CREATE VIEW numbers AS WITH RECURSIVE number(n) AS
+            (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < {count})
+            SELECT n FROM number;
+        CREATE TRIGGER slow AFTER INSERT ON answers
+            BEGIN SELECT count(*) FROM numbers; END"
+    );
+    let connection = rusqlite::Connection::open(database).unwrap();
+    connection.execute_batch(&slow).unwrap();
+}
+
+#[tokio::test]
+async fn a_disk_that_is_only_slow_does_not_stop_the_server() {
+    let limits = Limits {
+        disk: Duration::from_secs(1),
+        ..Limits::default()
+    };
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    Server::start_with(database.clone(), Limits::default(), ())
+        .await
+        .stop()
+        .await;
+    slow_down(&database, 1_000_000);
+
+    let server = Server::start_with(database, limits, folder).await;
+    let mut input = HEADER.to_owned();
+    for tx in 1..=40 {
+        writeln!(input, "deposit,1,{tx},1").unwrap();
+    }
+    let since = Instant::now();
+    let answers = server.exchange(input).await;
+    assert_eq!(answers.matches(",ok\n").count(), 40, "{answers}");
+    assert!(since.elapsed() > limits.disk * 2, "{:?}", since.elapsed());
+    let expected = accounts("1,40.0000,0.0000,40.0000,false\n");
+    assert_eq!(server.stop().await.0, expected);
+}
+
 #[tokio::test]
 async fn a_disk_that_takes_too_long_stops_the_server() {
     let limits = Limits {
@@ -938,15 +978,7 @@ async fn a_disk_that_takes_too_long_stops_the_server() {
             .await
             .stop()
             .await;
-        // Saving one row now takes as long as counting this far.
-        let connection = rusqlite::Connection::open(&database).unwrap();
-        let slow = "CREATE VIEW numbers AS WITH RECURSIVE number(n) AS
-                (SELECT 1 UNION ALL SELECT n + 1 FROM number WHERE n < 20000000)
-                SELECT n FROM number;
-            CREATE TRIGGER slow AFTER INSERT ON answers
-                BEGIN SELECT count(*) FROM numbers; END";
-        connection.execute_batch(slow).unwrap();
-        drop(connection);
+        slow_down(&database, 20_000_000);
 
         let server = Server::start_with(database, limits, folder).await;
         let mut sender = server.connect().await;

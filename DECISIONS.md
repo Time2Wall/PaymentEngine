@@ -66,7 +66,7 @@ This fits one machine and trusted senders. For outside partners, an HTTPS interf
 
 ## 11. The server stops when the disk does not answer
 
-If saving takes longer than 30 seconds, the server ends with `E008` instead of letting every sender wait without end. No confirmed payment is lost, and the rows it could not save were never confirmed. For any other wait that takes too long, a second Ctrl-C or SIGTERM ends the server at once.
+If the disk does not get anything done for 30 seconds, the server ends with `E008` instead of letting every sender wait without end. No confirmed payment is lost, and the rows it could not save were never confirmed. For any other wait that takes too long, a second Ctrl-C or SIGTERM ends the server at once.
 
 **Trade-off:** the server does not start itself again. That is the job of a service manager such as systemd, which also sees when it keeps failing. A disk that only pauses for longer than 30 seconds stops the server too, so storage with longer pauses needs a higher `disk` in `Limits`, in the server's code. And if the operating system itself is stuck on a broken disk, the process can only disappear when the system lets go of it.
 

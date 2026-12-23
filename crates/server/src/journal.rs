@@ -15,6 +15,12 @@ use rusqlite::{Connection, OptionalExtension, ffi};
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot};
 
+use crate::progress::Progress;
+
+/// Entries that are written together at most, so that no commit takes long on a slow
+/// disk.
+const BATCH: usize = 50_000;
+
 /// Marks a database as this program's, in the place SQLite has for it. The bytes read
 /// `PAYM`.
 const APPLICATION: i32 = 0x5041_594D;
@@ -66,7 +72,7 @@ pub enum DatabaseError {
     /// A stored transaction cannot be read, or cannot be applied again.
     #[error("it holds something this program did not write")]
     Foreign,
-    /// Saving took longer than [`crate::Limits::disk`].
+    /// Nothing moved on for [`crate::Limits::disk`].
     #[error("the disk does not answer")]
     Stalled,
     /// The thread that writes ended without a reason.
@@ -174,6 +180,7 @@ impl Journal {
     pub fn write(
         mut self,
         mut entries: mpsc::UnboundedReceiver<Entry>,
+        progress: &Progress,
     ) -> Result<(), DatabaseError> {
         let mut waiting = Vec::new();
         while let Some(first) = entries.blocking_recv() {
@@ -186,9 +193,8 @@ impl Journal {
             let mut insert_event = batch.prepare(
                 "INSERT INTO events (at, event, connection, address) VALUES (?1, ?2, ?3, ?4)",
             )?;
-            // This ends, because connections stop sending until their barrier opens, and
-            // each address may only connect so often.
             let mut next = Some(first);
+            let mut room = BATCH;
             while let Some(entry) = next {
                 match entry {
                     Entry::Answered {
@@ -220,10 +226,13 @@ impl Journal {
                     }
                     Entry::Barrier(done) => waiting.push(done),
                 }
-                next = entries.try_recv().ok();
+                progress.step();
+                room = room.saturating_sub(1);
+                next = (room > 0).then(|| entries.try_recv().ok()).flatten();
             }
             drop((insert_answer, insert_event));
             batch.commit()?;
+            progress.step();
             for done in waiting.drain(..) {
                 // The connection may be gone. Its rows are stored all the same.
                 done.send(()).ok();
@@ -293,7 +302,10 @@ mod tests {
         sender.send(Entry::Barrier(done)).ok();
         drop(sender);
 
-        let error = journal.write(entries).unwrap_err().to_string();
+        let error = journal
+            .write(entries, &Progress::default())
+            .unwrap_err()
+            .to_string();
         assert_eq!(error, "Error code 787: constraint failed");
         assert!(saved.try_recv().is_err());
     }

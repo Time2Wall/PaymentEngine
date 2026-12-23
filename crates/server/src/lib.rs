@@ -6,15 +6,13 @@ mod journal;
 mod ledger;
 mod log;
 mod pace;
+mod progress;
 
 use std::{
     io::{self, Write},
     net::SocketAddr,
     path::Path,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::Arc,
     time::Duration,
 };
 
@@ -33,6 +31,7 @@ pub use crate::{
 use crate::{
     ledger::Ledger,
     pace::{Refused, Sender, Senders},
+    progress::Progress,
 };
 
 /// What one sender, or all of them together, may use. A rate of 0 means no limit.
@@ -57,7 +56,7 @@ pub struct Limits {
     pub linger: Duration,
     /// How long connections get to finish when the server stops.
     pub shutdown: Duration,
-    /// How long the disk may take to save. After that the server stops.
+    /// How long the disk may take without any progress. After that the server stops.
     pub disk: Duration,
 }
 
@@ -175,10 +174,11 @@ pub async fn run(
     ledger.record("stopped".into(), None, None);
     // Without the ledger, the writer stores what is left and ends.
     drop(stalled);
+    let progress = ledger.progress.clone();
     drop(ledger);
-    let written = timeout(limits.disk, writer).await;
+    let written = progress.watch(writer, limits.disk).await;
     written
-        .map_err(|_| DatabaseError::Stalled)?
+        .ok_or(DatabaseError::Stalled)?
         .unwrap_or(Err(DatabaseError::Stopped))?;
     Ok(outcome)
 }
@@ -189,18 +189,13 @@ async fn open(
     database: &Path,
     limit: Duration,
 ) -> Result<(Ledger, JoinHandle<Result<(), DatabaseError>>), DatabaseError> {
-    let restored = Arc::new(AtomicU64::new(0));
-    let (database, progress) = (database.to_owned(), Arc::clone(&restored));
-    let mut opening = spawn_blocking(move || Ledger::open(&database, &progress));
-    loop {
-        let before = restored.load(Ordering::Relaxed);
-        if let Ok(opened) = timeout(limit, &mut opening).await {
-            return opened.unwrap_or(Err(DatabaseError::Stopped));
-        }
-        if restored.load(Ordering::Relaxed) == before {
-            return Err(DatabaseError::Stalled);
-        }
-    }
+    let progress = Progress::default();
+    let (database, restored) = (database.to_owned(), progress.clone());
+    let opening = spawn_blocking(move || Ledger::open(&database, restored));
+    let opened = progress.watch(opening, limit).await;
+    opened
+        .ok_or(DatabaseError::Stalled)?
+        .unwrap_or(Err(DatabaseError::Stopped))
 }
 
 /// Decides whether one more connection from this address is fair to the others.
