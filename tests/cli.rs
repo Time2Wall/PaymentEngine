@@ -56,6 +56,7 @@ fn fixtures_give_the_expected_accounts() {
         "disputes",
         "spacing",
         "quotes",
+        "letter_case",
         "header_only",
         "bad_rows",
     ] {
@@ -69,6 +70,30 @@ fn windows_line_endings_and_a_missing_last_newline_are_accepted() {
     let text = fs::read_to_string(fixture("disputes.csv")).unwrap();
     let input = temporary("crlf.csv", text.trim_end().replace('\n', "\r\n"));
     assert_accounts(&run(&input), "disputes.expected.csv");
+}
+
+#[test]
+fn a_line_that_is_too_long_is_skipped_as_a_whole() {
+    let padding = " ".repeat(2_000);
+    let zeros = "0".repeat(2_000);
+    let rows = format!(
+        "type,client,tx,amount
+deposit,1,1,5
+deposit,1,2,5{padding}
+deposit,1,3,1.{zeros}
+dispute,1,1{padding}
+deposit,1,4,2
+"
+    );
+    let output = run(&temporary("long_lines.csv", rows));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "client,available,held,total,locked\n1,7.0000,0.0000,7.0000,false\n"
+    );
+    assert!(stderr(&output).starts_with("R001: skipped 3 of 5 records, first at data record 2"));
+
+    let header = format!("type,client,tx,amount{padding}\n");
+    assert_fatal(&run(&temporary("long_header.csv", header)), "E003", 1);
 }
 
 #[test]
@@ -148,6 +173,7 @@ fn wrong_header_is_e003() {
         ("empty.csv", ""),
         ("no_header.csv", "deposit,1,1,5\n"),
         ("order.csv", "client,type,tx,amount\n"),
+        ("extra_column.csv", "type,client,tx,amount,note\n"),
     ] {
         assert_fatal(&run(&temporary(name, content)), "E003", 1);
     }

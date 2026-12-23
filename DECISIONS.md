@@ -58,7 +58,7 @@ The database keeps every answered row with its time, connection and answer, so e
 
 ## 10. The server takes plain CSV rows over TCP
 
-A sender opens a connection and sends the same rows as in a file. The server and the command-line program therefore share one parser and one set of rules, and the server can be tried by hand with `nc`. TCP can cut a row anywhere, so a row counts only when its line break has arrived.
+A sender opens a connection and sends the same rows as in a file. The server and the command-line program therefore share one parser and one set of rules, and the server can be tried by hand with `nc`. Only the command-line program also accepts quotes and capital letters, because files come from many tools, while the server stores the text of each row. TCP can cut a row anywhere, so a row counts only when its line break has arrived.
 
 **Trade-off:** the protocol is our own. Every sender has to write a client that follows the [rules for sending again](crates/server/README.md#protocol), and common tools for web services do not understand it. The header is fixed and has no version, so a new column, such as a currency, would break existing senders. There is also no login and no encryption, see [LEFT_OUT.md](LEFT_OUT.md#login).
 

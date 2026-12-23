@@ -1,0 +1,8 @@
+Type,Client,TX,Amount,
+Deposit,31,1,10
+DEPOSIT,31,2,5,
+Withdrawal,31,3,2.5
+Dispute,31,2,
+Resolve,31,2
+dISPUTE,31,2,,
+ChargeBack,31,2,

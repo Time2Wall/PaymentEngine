@@ -6,7 +6,7 @@ use csv::{ErrorKind, ReaderBuilder, Trim};
 use engine::Transaction;
 use wire::RowError;
 
-use crate::error::FatalError;
+use crate::{error::FatalError, lines::Lines};
 
 /// Streams the transactions in `input`.
 ///
@@ -21,10 +21,14 @@ pub fn transactions(
         // `unquoted` handles quotes. Here, one stray quote would swallow the rest of
         // the file as a single field.
         .quoting(false)
-        .from_reader(input);
+        .from_reader(Lines::new(input));
 
     let header_matches = match reader.headers() {
-        Ok(header) => header.iter().map(unquoted).eq(wire::HEADER),
+        Ok(header) => {
+            let mut names = header.iter().map(unquoted);
+            // Like a row, the header may end with extra commas.
+            names.by_ref().take(wire::HEADER.len()).eq(wire::HEADER) && names.all(str::is_empty)
+        }
         Err(error) => match error.into_kind() {
             ErrorKind::Io(error) => return Err(FatalError::Input(error.kind())),
             _ => false,
@@ -38,7 +42,7 @@ pub fn transactions(
         Ok(record) => Ok(wire::parse_row(record.iter().map(unquoted))),
         Err(error) => match error.into_kind() {
             ErrorKind::Io(error) => Err(FatalError::Input(error.kind())),
-            // The only other failure left is a row that is not UTF-8.
+            // The only other failure left is a row that is not UTF-8, or was too long.
             _ => Ok(Err(RowError::Unreadable)),
         },
     }))

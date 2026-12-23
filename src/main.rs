@@ -5,6 +5,7 @@
 
 mod error;
 mod input;
+mod lines;
 mod report;
 
 use std::{
