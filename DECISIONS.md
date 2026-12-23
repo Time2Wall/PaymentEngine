@@ -1,6 +1,6 @@
 # Decisions
 
-Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why. The first five are business rules, the last two are about the server.
+Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why. The first five are business rules, the other four are about the server.
 
 ## 1. Only deposits can be disputed
 
@@ -43,3 +43,15 @@ A sender treats `ok` as final, so the server writes the payment to a SQLite data
 When a connection breaks, its last row may still be on the server while the sender repeats it on a new connection. The server refuses rows for a client from any connection older than the newest one that sent for this client. Otherwise a repeated dispute could hold the money a second time after it was released.
 
 **Trade-off:** a client cannot use two connections at once. The alternative is an id for every dispute step, which the input format does not have.
+
+## 8. A sender that is too fast is slowed down, not refused
+
+Each address and each client has a rate. Above it, the server reads more slowly, so every row is still applied and in order. Only new connections above a limit are refused, because they carry no payments yet.
+
+**Trade-off:** everyone behind one shared address shares its rate, and a very busy client slows down others on the same connection. Refusing rows instead would make every sender handle one more kind of failure.
+
+## 9. Every answer is recorded, also a refusal
+
+The database keeps every answered row with its time, connection and answer, so each balance and each refusal can be explained later. The text of an unreadable row is left out, because it could contain anything.
+
+**Trade-off:** the database grows with refused rows too, and nothing is ever deleted. Finding one client's history reads the whole table, because an index would slow down every payment.

@@ -28,7 +28,7 @@ cargo run -- tests/fixtures/disputes.csv
 
 ## Assumptions
 
-Five business rules could reasonably have gone another way. [DECISIONS.md](DECISIONS.md) gives the reason and the trade-off for each, and for two choices in the server. In short: only deposits can be disputed, a dispute may push available funds below zero, a locked account refuses deposits and withdrawals but still settles its disputes, a resolved deposit can be disputed again, and the client on a dispute must own the deposit.
+Five business rules could reasonably have gone another way. [DECISIONS.md](DECISIONS.md) gives the reason and the trade-off for each, and for four choices in the server. In short: only deposits can be disputed, a dispute may push available funds below zero, a locked account refuses deposits and withdrawals but still settles its disputes, a resolved deposit can be disputed again, and the client on a dispute must own the deposit.
 
 Smaller ones:
 
@@ -45,7 +45,7 @@ Smaller ones:
 2. **Unit tests cover every rule** and every reason to refuse a transaction, and check that a refusal leaves balances, locks and deposits untouched.
 3. **Fixtures run through the real program.** `tests/fixtures` holds sample inputs with their expected output: disputes, odd spacing, and bad rows in the middle of a file. `tests/cli.rs` also covers Windows line endings, exit codes and failed reads and writes.
 4. **The server is tested over real connections.** `crates/server/tests` sends mixed payments on many connections at once and expects the accounts that one engine gives. It also kills the program in the middle of a flood of payments, starts it again, and checks that nothing confirmed is missing.
-5. **Real use is played through.** Three servers, each with its own database, take payments from many clients at once: ordinary ones, disputes, fraud and broken software. Servers are killed and restarted in the middle, and hostile senders join in. Every client's answers and final balance must match values written down without the engine.
+5. **Real use is played through.** Three servers, each with its own database, take payments from many clients at once: ordinary ones, disputes, fraud and broken software. Clients lose their connections, servers are killed and restarted in the middle, and hostile senders and one that never pauses join in. Every client's answers and final balance must match values written down without the engine.
 
 During development the program was also compared with separately written models on thousands of random files. Every balance matched. Those scripts are not part of the repository.
 
@@ -81,7 +81,7 @@ There is no `unsafe` code. Lints reject `unwrap`, `expect`, `panic!`, indexing a
 
 ## Memory and speed
 
-Rows are streamed, so the file is never held in memory. What grows is the record of accepted deposits, because any of them may still be disputed: about 42 bytes each at 10 million deposits, with a short peak of about 62 bytes while the table grows. There can be at most 65,536 accounts. Three million rows take a few seconds and about 80 MB on a 4-core machine with `cargo run`.
+Rows are streamed, so the file is never held in memory. What grows is the record of accepted deposits, because any of them may still be disputed: about 42 bytes each at 10 million deposits, with a short peak of about 62 bytes while the table grows. There can be at most 65,536 accounts. Three million rows, half of them deposits, take a few seconds and about 80 MB on a 4-core machine with `cargo run`.
 
 Known limits:
 
@@ -103,7 +103,7 @@ cargo run --release -p server -- 127.0.0.1:7878 payments.db > accounts.csv
 - **Reliable.** Every row is answered, so a sender knows how far it got. If a sender waits for each answer, a row it sends again after a lost connection never counts twice, because the server refuses what is left on a client's older connection. The [server README](crates/server/README.md#protocol) says how to send again safely. When the server stops, senders get a few seconds to read their last answers.
 - **Audited.** Every answer, also a refusal, is recorded with its time and connection. The database refuses `UPDATE` and `DELETE` on these records.
 - **Durable.** A row is answered only after it is saved in a SQLite database. After a crash or a power cut, the server starts with every payment it had confirmed.
-- **Protected.** The number of connections, the length of a line and the time a sender may take are limited, so one bad connection cannot hold up the rest. Each address and each client also has a rate. When one machine sent as fast as it could on 900 connections, 900 other clients needed 1.8 seconds for their payments instead of 1.5. Without the limits it was 7.
+- **Protected.** The number of connections, the length of a line and the time a sender may take are limited, so one bad connection cannot hold up the rest. Each address and each client also has a rate. When one machine sent as fast as it could on 900 connections, 900 other clients needed 1.8 seconds for their payments instead of 1.6. Without the limits it was 7.
 
 | Connections at once | Rows applied | Time | Median answer | 99% answered within |
 |---|---|---|---|---|
@@ -117,4 +117,4 @@ Each sender waited for an answer before sending its next row. All totals were ex
 
 ## Use of AI
 
-This project was built with AI assistance. Claude, directed by me, planned the work, wrote the code, tests and documentation, and reviewed them for security, privacy, data integrity, reliability and maintainability. I chose the technology and scope and decided the business rules. The record of prompts and outputs is supplied with the submission.
+This project was built with AI assistance. Claude, directed by me, planned the work, wrote the code, tests and documentation, and reviewed them for security, privacy, data integrity, reliability, availability, scalability and maintainability. I chose the technology and scope and decided the business rules. The record of prompts and outputs is supplied with the submission.

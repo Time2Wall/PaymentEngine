@@ -36,7 +36,7 @@ The server was built for one machine and for senders that can be trusted. These 
 
 ## Proof that nobody changed the records
 
-**Today:** the database refuses to change or delete a record, which stops mistakes. Someone who may write to the file can still remove that protection.
+**Today:** the database refuses `UPDATE` and `DELETE` on its records, which stops mistakes. Someone who may write to the file can still replace records or remove that protection.
 
 **Why:** real proof needs a place that this person cannot reach.
 
