@@ -48,6 +48,7 @@ The tables hold no balances: at the start, the server applies all rows with the 
 - **It contains payment data.** The server creates the file so that only its user can read it (on Unix). A file that already exists keeps its permissions. The accounts printed at the end are payment data too, and the file they are redirected to gets your shell's usual permissions.
 - **There is one copy.** If the disk is lost, every payment since your last copy of the file is lost, and copying needs a short stop.
 - **Copy it only after a clean stop.** While the server runs, and after a crash, the newest payments are in a second file whose name ends in `-wal`. After a crash, start and stop the server once before copying, or keep both files together.
+- **It is marked as the server's.** The server sets SQLite's `application_id` and refuses a database with another mark or other tables, without changing it. A database from before there was a mark is recognised by its tables and gets the mark at the next start.
 - **Refused rows change nothing at a start.** An account that never had an applied row, because its first withdrawal was refused, is not there after a restart.
 
 ## Audit

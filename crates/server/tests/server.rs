@@ -736,6 +736,53 @@ async fn a_database_with_a_table_of_sqlite_itself_still_starts() {
     assert_eq!(accounts_after, accounts("1,5.0000,0.0000,5.0000,false\n"));
 }
 
+#[tokio::test]
+async fn a_database_of_another_program_is_refused_even_if_it_looks_alike() {
+    let folder = TempDir::new().unwrap();
+    for (name, content) in [
+        ("same table name", "CREATE TABLE answers (question TEXT)"),
+        ("no tables yet", "PRAGMA application_id = 7"),
+    ] {
+        let database = folder.path().join(name);
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        connection.execute_batch(content).unwrap();
+        drop(connection);
+        let before = fs::read(&database).unwrap();
+
+        let server = Server::start_with(database.clone(), Limits::default(), ()).await;
+        let outcome = timeout(PATIENCE, server.task).await.unwrap().unwrap();
+        let error = outcome.err().unwrap().to_string();
+        assert_eq!(error, "it holds something this program did not write");
+        assert!(fs::read(&database).unwrap() == before, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_database_from_before_the_mark_still_starts_and_gets_it() {
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    let server = Server::start_with(database.clone(), Limits::default(), ()).await;
+    server.exchange(format!("{HEADER}deposit,1,1,5\n")).await;
+    server.stop().await;
+
+    let mark = || -> i32 {
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        let mark = connection.query_row("PRAGMA application_id", (), |row| row.get(0));
+        mark.unwrap()
+    };
+    let new = mark();
+    assert_ne!(new, 0);
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection
+        .execute_batch("PRAGMA application_id = 0")
+        .unwrap();
+    drop(connection);
+    let server = Server::start_with(database.clone(), Limits::default(), ()).await;
+    let (accounts_after, ..) = server.stop().await;
+    assert_eq!(accounts_after, accounts("1,5.0000,0.0000,5.0000,false\n"));
+    assert_eq!(mark(), new);
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn every_database_name_is_a_file_that_only_its_user_can_read() {

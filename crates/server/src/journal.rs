@@ -15,6 +15,10 @@ use rusqlite::{Connection, OptionalExtension, ffi};
 use thiserror::Error;
 use tokio::sync::{mpsc, oneshot};
 
+/// Marks a database as this program's, in the place SQLite has for it. The bytes read
+/// `PAYM`.
+const APPLICATION: i32 = 0x5041_594D;
+
 /// Times are in milliseconds since 1970. The triggers keep the records from being
 /// changed by mistake. They do not stop someone who may write to the file.
 const TABLES: &str = "
@@ -118,13 +122,7 @@ impl Journal {
         connection.busy_timeout(Duration::ZERO)?;
         // EXCLUSIVE keeps a second server away.
         connection.execute_batch("PRAGMA locking_mode = EXCLUSIVE")?;
-        // Another table means another program, or an earlier version of this one. Its
-        // payments would be missing without a word. SQLite adds tables of its own, for
-        // example after `ANALYZE`, and reserves the names that start with `sqlite_`.
-        let foreign = "SELECT count(*) FROM sqlite_schema
-            WHERE type = 'table' AND name NOT IN ('answers', 'events')
-            AND name NOT LIKE 'sqlite~_%' ESCAPE '~'";
-        if connection.query_row(foreign, (), |row| row.get::<_, i64>(0))? > 0 {
+        if !is_ours(&connection)? {
             return Err(DatabaseError::Foreign);
         }
         // Only now, because the journal mode is kept in the file, and a database that
@@ -134,7 +132,10 @@ impl Journal {
             "PRAGMA journal_mode = WAL;
              PRAGMA synchronous = FULL;",
         )?;
-        connection.execute_batch(TABLES)?;
+        // Together, so that a crash cannot leave the mark without the tables.
+        connection.execute_batch(&format!(
+            "BEGIN; PRAGMA application_id = {APPLICATION}; {TABLES} COMMIT;"
+        ))?;
         Ok(Self(connection))
     }
 
@@ -227,6 +228,33 @@ impl Journal {
         }
         Ok(())
     }
+}
+
+/// Whether this program made the database, or it is new. Only reads.
+fn is_ours(connection: &Connection) -> Result<bool, DatabaseError> {
+    let expected = Connection::open_in_memory()?;
+    expected.execute_batch(TABLES)?;
+    let expected = tables(&expected)?;
+    // Another table means another program, or an earlier version of this one. Its
+    // payments would be missing without a word.
+    let found = tables(connection)?;
+    let mark: i32 = connection.query_row("PRAGMA application_id", (), |row| row.get(0))?;
+    Ok(match mark {
+        APPLICATION => found == expected,
+        // A new database, or one from before there was a mark.
+        0 => found.iter().all(|table| expected.contains(table)),
+        _ => false,
+    })
+}
+
+/// The definitions of all tables, except those that SQLite adds itself, for example
+/// after `ANALYZE`. It reserves the names that start with `sqlite_`.
+fn tables(connection: &Connection) -> rusqlite::Result<Vec<String>> {
+    let mut query = connection.prepare(
+        "SELECT sql FROM sqlite_schema
+         WHERE type = 'table' AND name NOT LIKE 'sqlite~_%' ESCAPE '~' ORDER BY name",
+    )?;
+    query.query_map((), |row| row.get(0))?.collect()
 }
 
 fn milliseconds(at: SystemTime) -> i64 {
