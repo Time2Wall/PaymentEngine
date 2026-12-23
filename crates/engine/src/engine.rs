@@ -1,8 +1,8 @@
 //! Routes transactions to accounts and keeps the deposits that can be disputed.
 
-use std::collections::{BTreeMap, HashMap, hash_map::Entry};
+use std::collections::{BTreeMap, hash_map::Entry};
 
-use crate::{Account, Amount, ClientId, Rejection, Transaction, TxId};
+use crate::{Account, Amount, ByTx, ClientId, Rejection, Transaction, TxId};
 
 /// Where a deposit stands. `ChargedBack` is final.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -30,7 +30,7 @@ struct Deposit {
 #[cfg_attr(test, derive(Clone, Debug, PartialEq))]
 pub struct Engine {
     accounts: BTreeMap<ClientId, Account>,
-    deposits: HashMap<TxId, Deposit>,
+    deposits: ByTx<Deposit>,
 }
 
 impl Engine {
@@ -96,7 +96,7 @@ impl Engine {
     ) -> Result<(), Rejection> {
         let deposit = self
             .deposits
-            .get_mut(&tx)
+            .get_mut(tx)
             .filter(|deposit| deposit.client == client)
             .ok_or(Rejection::UnknownDeposit)?;
         if deposit.state != from {

@@ -21,6 +21,7 @@
 
 mod account;
 mod amount;
+mod by_tx;
 mod engine;
 mod rejection;
 #[cfg(test)]
@@ -29,6 +30,7 @@ mod transaction;
 
 pub use account::Account;
 pub use amount::Amount;
+pub use by_tx::ByTx;
 pub use engine::Engine;
 pub use rejection::Rejection;
 pub use rust_decimal::Decimal;

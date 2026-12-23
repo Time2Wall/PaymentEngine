@@ -77,11 +77,11 @@ A fatal error stops the run before any account is printed, unless printing itsel
 
 The programs never write amounts, balances, ids or file names to standard error. Lints allow each program to log in one place only. The tests that run a program compare what it logs with the list in [tests/log](tests/log/mod.rs), so an unknown message fails the build when a test causes it. The build also checks the dependencies for known vulnerabilities. Cargo itself prints the command it runs, unless you use `cargo run -q`. The types that hold money or ids cannot be printed for debugging outside tests.
 
-There is no `unsafe` code. Lints reject `unwrap`, `expect`, `panic!`, indexing and unchecked arithmetic outside tests, with one explained exception in the server.
+There is no `unsafe` code. Lints reject `unwrap`, `expect`, `panic!`, indexing and unchecked arithmetic outside tests, with two explained exceptions.
 
 ## Memory and speed
 
-Rows are streamed, so the file is never held in memory. What grows is the record of accepted deposits, because any of them may still be disputed: about 42 bytes each at 10 million deposits, with a short peak of about 62 bytes while the table grows. There can be at most 65,536 accounts. Three million rows, half of them deposits, take a few seconds and about 80 MB on a 4-core machine with `cargo run`.
+Rows are streamed, so the file is never held in memory. What grows is the record of accepted deposits, because any of them may still be disputed: about 42 bytes each at 10 million deposits. The record is split into many small tables, because a table that grows moves everything it holds, and one transaction would have to wait for it. There can be at most 65,536 accounts. Three million rows, half of them deposits, take a few seconds and about 80 MB on a 4-core machine with `cargo run`.
 
 Known limits:
 

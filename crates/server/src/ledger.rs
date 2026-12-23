@@ -1,7 +1,7 @@
 //! The accounts that all connections share.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, hash_map},
     io,
     net::IpAddr,
     path::Path,
@@ -9,7 +9,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use engine::{Account, ClientId, Engine, Rejection, Transaction, TxId};
+use engine::{Account, ByTx, ClientId, Engine, Rejection, Transaction};
 use tokio::{
     sync::{mpsc, oneshot},
     task::{JoinHandle, spawn_blocking},
@@ -20,8 +20,7 @@ use crate::{
     pace::Pace,
 };
 
-/// More shards let more threads work at once, and shorten the pause when one
-/// shard's table of deposits grows. A repeated id is noticed within one shard, so
+/// More shards let more threads work at once. A repeated id is noticed within one shard, so
 /// another number, or a stricter rule in the engine, could refuse stored rows.
 const SHARDS: usize = 16;
 
@@ -42,7 +41,7 @@ struct Shard {
     engine: Engine,
     /// Applied withdrawals. A sender that lost its connection cannot know whether
     /// its last row arrived, so sending it again must not pay out twice.
-    withdrawals: HashSet<TxId>,
+    withdrawals: ByTx<()>,
     clients: BTreeMap<ClientId, Activity>,
 }
 
@@ -59,11 +58,11 @@ impl Shard {
         let Transaction::Withdrawal { tx, .. } = transaction else {
             return self.engine.apply(transaction);
         };
-        if self.withdrawals.contains(&tx) {
+        let hash_map::Entry::Vacant(slot) = self.withdrawals.entry(tx) else {
             return Err(Rejection::DuplicateTransaction);
-        }
+        };
         self.engine.apply(transaction)?;
-        self.withdrawals.insert(tx);
+        slot.insert(());
         Ok(())
     }
 }
