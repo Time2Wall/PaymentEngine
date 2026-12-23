@@ -6,7 +6,7 @@ Reads a CSV file of transactions, applies them to client accounts in order, and 
 cargo run -- transactions.csv > accounts.csv
 ```
 
-Rust 1.100.1 is pinned in `rust-toolchain.toml`, and `rustup` installs it on the first build. To try the program on sample data, use a file from `tests/fixtures`:
+It builds with Rust 1.85 or newer. Its tests need 1.87, and the optional server needs 1.91. To try the program on sample data, use a file from `tests/fixtures`:
 
 ```sh
 cargo run -- tests/fixtures/disputes.csv
