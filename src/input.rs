@@ -18,13 +18,13 @@ pub fn transactions(
         .trim(Trim::Headers)
         // Disputes may leave out the last comma.
         .flexible(true)
-        // No field needs quotes. With them on, one stray quote would swallow the
-        // rest of the file as a single field.
+        // `unquoted` handles quotes. Here, one stray quote would swallow the rest of
+        // the file as a single field.
         .quoting(false)
         .from_reader(input);
 
     let header_matches = match reader.headers() {
-        Ok(header) => header == wire::HEADER.as_slice(),
+        Ok(header) => header.iter().map(unquoted).eq(wire::HEADER),
         Err(error) => match error.into_kind() {
             ErrorKind::Io(error) => return Err(FatalError::Input(error.kind())),
             _ => false,
@@ -35,13 +35,23 @@ pub fn transactions(
     }
 
     Ok(reader.into_records().map(|record| match record {
-        Ok(record) => Ok(wire::parse_row(&record)),
+        Ok(record) => Ok(wire::parse_row(record.iter().map(unquoted))),
         Err(error) => match error.into_kind() {
             ErrorKind::Io(error) => Err(FatalError::Input(error.kind())),
             // The only other failure left is a row that is not UTF-8.
             _ => Ok(Err(RowError::Unreadable)),
         },
     }))
+}
+
+/// Removes one pair of quotes around a field. A quote without its partner stays, so
+/// the row is refused.
+fn unquoted(field: &str) -> &str {
+    let field = field.trim();
+    field
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap_or(field)
 }
 
 #[cfg(test)]

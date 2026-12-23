@@ -10,7 +10,7 @@ Both arguments are optional, and these are their defaults. The first build takes
 
 ## Protocol
 
-A sender opens a connection, sends the same CSV as in a file (UTF-8 without a byte-order mark, lines ending in LF or CRLF), starting with the header, and ends its input when it is done. The server answers every row in order with its number and the result:
+A sender opens a connection, sends the same CSV as in a file (UTF-8 without a byte-order mark, lines ending in LF or CRLF, no quotes around fields), starting with the header, and ends its input when it is done. The server answers every row in order with its number and the result:
 
 ```text
 type,client,tx,amount

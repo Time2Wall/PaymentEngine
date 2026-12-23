@@ -55,6 +55,7 @@ fn fixtures_give_the_expected_accounts() {
         "movements",
         "disputes",
         "spacing",
+        "quotes",
         "header_only",
         "bad_rows",
     ] {

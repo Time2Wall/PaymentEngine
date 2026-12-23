@@ -37,7 +37,7 @@ Smaller ones:
 - A valid deposit or withdrawal opens an account for a new client even if it is then refused. A dispute, resolve or chargeback never does.
 - An amount on a dispute, resolve or chargeback is ignored.
 - Column names and transaction types are lower case, and the columns are in the order `type, client, tx, amount`.
-- Quoted fields are not supported. No field needs quotes, and with them enabled one stray quote would swallow the rest of the file.
+- A field may have quotes around it, as in `"deposit","1","1","5.0"`. A row with a stray quote or a comma inside quotes is skipped, and the rows after it still count. The server does not accept quotes.
 
 ## How I know it is correct
 
