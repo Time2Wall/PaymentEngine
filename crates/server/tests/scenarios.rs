@@ -246,10 +246,9 @@ async fn play(
             while let Some((row, expected)) = client.rows.get(next) {
                 // Only a row that was sent before may turn out to be applied already.
                 let again = sent.replace(next) == Some(next);
-                if !again && loses_connection(next, row, expected) {
+                // Now and then a client loses its network before it gets the answer.
+                if !again && next % 7 == 3 && *expected == "ok" {
                     stream.write_all(row.as_bytes()).await.ok();
-                    // Closes with a reset, as the server's README asks for.
-                    stream.get_ref().set_zero_linger().unwrap();
                     continue 'connection;
                 }
                 let start = Instant::now();
@@ -276,13 +275,6 @@ async fn play(
         played.interrupted += 1;
         timeout(PATIENCE, address.changed()).await.unwrap().unwrap();
     }
-}
-
-/// Now and then a client loses its network before it gets the answer. Not on a dispute
-/// step: the server may still be applying the first copy, and nothing tells it apart.
-fn loses_connection(position: usize, row: &str, expected: &str) -> bool {
-    let has_id_check = row.starts_with("deposit") || row.starts_with("withdrawal");
-    position % 7 == 3 && has_id_check && expected == "ok"
 }
 
 /// The code that answers a row, or nothing when the connection is lost.

@@ -28,7 +28,7 @@ cargo run -- tests/fixtures/disputes.csv
 
 ## Assumptions
 
-Five business rules could reasonably have gone another way. [DECISIONS.md](DECISIONS.md) gives the reason and the trade-off for each, and for how the server stores payments. In short: only deposits can be disputed, a dispute may push available funds below zero, a locked account refuses deposits and withdrawals but still settles its disputes, a resolved deposit can be disputed again, and the client on a dispute must own the deposit.
+Five business rules could reasonably have gone another way. [DECISIONS.md](DECISIONS.md) gives the reason and the trade-off for each, and for two choices in the server. In short: only deposits can be disputed, a dispute may push available funds below zero, a locked account refuses deposits and withdrawals but still settles its disputes, a resolved deposit can be disputed again, and the client on a dispute must own the deposit.
 
 Smaller ones:
 
@@ -100,7 +100,7 @@ cargo run --release -p server -- 127.0.0.1:7878 payments.db > accounts.csv
 ```
 
 - **Concurrent.** Accounts are split by client into 16 parts, each behind its own lock. A lock is held only while one transaction is calculated, never while waiting for the network.
-- **Reliable.** Every row is answered, so a sender knows how far it got. A deposit or withdrawal that is sent again after a lost connection is refused, not applied twice. The [server README](crates/server/README.md#protocol) says how to send again safely. When the server stops, senders get a few seconds to read their last answers.
+- **Reliable.** Every row is answered, so a sender knows how far it got. A row that is sent again after a lost connection never counts twice, because the server refuses what is left on a client's older connection. The [server README](crates/server/README.md#protocol) says how to send again safely. When the server stops, senders get a few seconds to read their last answers.
 - **Durable.** A row is answered only after it is saved in a SQLite database. After a crash or a power cut, the server starts with every payment it had confirmed.
 - **Protected.** The number of connections, the length of a line and the time a sender may take are limited, so one bad connection cannot hold up the rest. The connection limit is shared by everyone, so a server open to the world also needs a limit per sender in front of it.
 

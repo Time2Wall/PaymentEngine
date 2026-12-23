@@ -1,6 +1,6 @@
 # Decisions
 
-Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why. The first five are business rules, the sixth is about storage.
+Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why. The first five are business rules, the last two are about the server.
 
 ## 1. Only deposits can be disputed
 
@@ -37,3 +37,9 @@ A dispute, resolve or chargeback that names a client other than the owner of the
 A sender treats `ok` as final, so the server writes the payment to a SQLite database first. After a crash it starts with everything it had confirmed.
 
 **Trade-off:** every answer waits for the disk, and the server needs one more dependency. Saving many payments in one commit keeps the wait short. The command-line program stays in memory, because its input file is still there to run again.
+
+## 7. Only a client's newest connection counts
+
+When a connection breaks, its last row may still be on the server while the sender repeats it on a new connection. The server refuses rows for a client from any connection older than the newest one that sent for this client. Otherwise a repeated dispute could hold the money a second time after it was released.
+
+**Trade-off:** a client cannot use two connections at once. The alternative is an id for every dispute step, which the input format does not have.

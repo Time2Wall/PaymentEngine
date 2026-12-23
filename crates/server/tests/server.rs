@@ -156,7 +156,7 @@ async fn a_sender_that_waits_gets_its_answer_at_once() {
 }
 
 #[tokio::test]
-async fn many_senders_share_the_accounts_without_losing_a_cent() {
+async fn many_senders_share_the_server_without_losing_a_cent() {
     const SENDERS: u32 = 200;
     const ROUNDS: u32 = 50;
 
@@ -170,25 +170,23 @@ async fn many_senders_share_the_accounts_without_losing_a_cent() {
         senders.spawn(async move {
             let mut input = HEADER.to_owned();
             for round in 0..ROUNDS {
-                // Everyone uses client 1, and a client of their own.
-                let (own, tx) = (sender + 2, (sender * ROUNDS + round) * 3);
-                writeln!(input, "deposit,1,{tx},0.0003").unwrap();
-                writeln!(input, "withdrawal,1,{},0.0001", tx + 1).unwrap();
-                writeln!(input, "deposit,{own},{},1", tx + 2).unwrap();
+                let (client, tx) = (sender + 1, (sender * ROUNDS + round) * 2);
+                writeln!(input, "deposit,{client},{tx},0.0003").unwrap();
+                writeln!(input, "withdrawal,{client},{},0.0001", tx + 1).unwrap();
             }
             stream.write_all(input.as_bytes()).await.unwrap();
             stream.shutdown().await.unwrap();
             let answers = read_to_end(&mut stream).await;
-            assert_eq!(answers.matches(",ok\n").count(), 150, "{answers}");
+            assert_eq!(answers.matches(",ok\n").count(), 100, "{answers}");
         });
     }
     while let Some(sender) = senders.join_next().await {
         sender.unwrap();
     }
 
-    let mut expected = accounts("1,2.0000,0.0000,2.0000,false\n");
-    for client in 2..SENDERS + 2 {
-        writeln!(expected, "{client},50.0000,0.0000,50.0000,false").unwrap();
+    let mut expected = accounts("");
+    for client in 1..=SENDERS {
+        writeln!(expected, "{client},0.0100,0.0000,0.0100,false").unwrap();
     }
     assert_eq!(server.stop().await, (expected, u64::from(SENDERS), 0));
 }
@@ -259,6 +257,34 @@ async fn sending_again_after_a_lost_connection_changes_nothing() {
 }
 
 #[tokio::test]
+async fn a_row_left_on_an_older_connection_is_refused() {
+    let server = Server::start(Limits::default()).await;
+    let mut old = server.connect().await;
+    let input = format!("{HEADER}deposit,1,1,5\ndeposit,2,2,5\ndeposit,3,3,5\n");
+    old.write_all(input.as_bytes()).await.unwrap();
+    for row in 1..=3 {
+        assert_eq!(read_line(&mut old).await, format!("{row},ok\n"));
+    }
+
+    // Each sender repeats a row that the old connection still has, and goes on.
+    let repeated = "dispute,1,1,\nresolve,1,1,\nwithdrawal,2,4,9\ndeposit,2,5,9\n";
+    let answers = server.exchange(&format!("{HEADER}{repeated}")).await;
+    assert_eq!(answers, "1,ok\n2,ok\n3,R003\n4,ok\n");
+
+    old.write_all(b"dispute,1,1,\nwithdrawal,2,4,9\ndeposit,2,6,1\ndeposit,3,7,1\n")
+        .await
+        .unwrap();
+    old.shutdown().await.unwrap();
+    // The last client has not moved to another connection.
+    assert_eq!(
+        read_to_end(&mut old).await,
+        "4,R009\n5,R009\n6,R009\n7,ok\n"
+    );
+    let rows = "1,5.0000,0.0000,5.0000,false\n2,14.0000,0.0000,14.0000,false\n3,6.0000,0.0000,6.0000,false\n";
+    assert_eq!(server.stop().await.0, accounts(rows));
+}
+
+#[tokio::test]
 async fn an_unfinished_last_row_is_not_applied() {
     let server = Server::start(Limits::default()).await;
     // This could be the start of 100.
@@ -280,10 +306,10 @@ async fn a_broken_sender_is_told_why_and_does_not_disturb_others() {
         .await;
     assert_eq!(answers, "1,ok\nE005\n");
 
-    other.write_all(b"deposit,1,2,1\n").await.unwrap();
+    other.write_all(b"deposit,2,2,1\n").await.unwrap();
     assert_eq!(read_line(&mut other).await, "1,ok\n");
     drop(other);
-    let expected = accounts("1,6.0000,0.0000,6.0000,false\n");
+    let expected = accounts("1,5.0000,0.0000,5.0000,false\n2,1.0000,0.0000,1.0000,false\n");
     assert_eq!(server.stop().await, (expected, 1, 2));
 }
 
@@ -642,9 +668,11 @@ fn too_few_open_files_make_senders_wait_and_are_reported_once() {
     let program = Program::spawn(&mut shell, &folder.path().join("test.db"));
 
     let mut streams = Vec::new();
-    for tx in 0..60 {
+    let mut expected = accounts("");
+    for client in 1..=60 {
         let mut stream = std::net::TcpStream::connect(&program.address).unwrap();
-        let input = format!("{HEADER}deposit,1,{tx},1\n");
+        let input = format!("{HEADER}deposit,{client},{client},1\n");
+        writeln!(expected, "{client},1.0000,0.0000,1.0000,false").unwrap();
         std::io::Write::write_all(&mut stream, input.as_bytes()).unwrap();
         streams.push(stream);
     }
@@ -657,6 +685,6 @@ fn too_few_open_files_make_senders_wait_and_are_reported_once() {
         assert_eq!(answer, "1,ok\n");
     }
     let (output, errors) = program.stop();
-    assert_eq!(output, accounts("1,60.0000,0.0000,60.0000,false\n"));
+    assert_eq!(output, expected);
     assert_eq!(errors.matches("E007: ").count(), 1, "{errors}");
 }

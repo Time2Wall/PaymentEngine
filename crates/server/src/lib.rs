@@ -83,6 +83,7 @@ pub async fn run(
         failed: 0,
     };
 
+    let mut accepted_connections: u64 = 0;
     let mut warned = false;
     tokio::pin!(stop);
     loop {
@@ -94,7 +95,11 @@ pub async fn run(
             accepted = listener.accept(), if connections.len() < limits.connections => {
                 match accepted {
                     Ok((stream, _)) => {
-                        connections.spawn(connection::serve(stream, Arc::clone(&ledger), limits, stopping.clone()));
+                        // The system hands them over in the order they were established.
+                        accepted_connections = accepted_connections.saturating_add(1);
+                        connections.spawn(connection::serve(
+                            stream, accepted_connections, Arc::clone(&ledger), limits, stopping.clone(),
+                        ));
                     }
                     Err(error) => {
                         if !warned {

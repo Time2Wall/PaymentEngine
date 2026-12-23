@@ -1,7 +1,7 @@
 //! The accounts that all connections share.
 
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     io,
     path::Path,
     sync::{Mutex, MutexGuard, PoisonError},
@@ -35,6 +35,8 @@ struct Shard {
     /// Applied withdrawals. A sender that lost its connection cannot know whether
     /// its last row arrived, so sending it again must not pay out twice.
     withdrawals: HashSet<TxId>,
+    /// The newest connection that sent a row for each client.
+    connections: BTreeMap<ClientId, u64>,
 }
 
 impl Shard {
@@ -67,11 +69,24 @@ impl Ledger {
         Ok((ledger, spawn_blocking(|| journal.write(entries))))
     }
 
-    /// Applies one transaction, of which `line` is the text. It is only safe on
-    /// disk after [`Ledger::saved`].
-    pub fn apply(&self, transaction: Transaction, line: &str) -> Result<(), Rejection> {
+    /// Applies one transaction, of which `line` is the text, or returns the code of
+    /// the reason why not. It is only safe on disk after [`Ledger::saved`].
+    ///
+    /// `connection` counts up. A sender that lost its connection repeats its last row
+    /// on a new one, so what the old one still holds must not be applied any more.
+    pub fn apply(
+        &self,
+        connection: u64,
+        transaction: Transaction,
+        line: &str,
+    ) -> Result<(), &'static str> {
         let mut shard = self.shard(transaction);
-        shard.apply(transaction)?;
+        let newest = shard.connections.entry(transaction.client()).or_default();
+        if connection < *newest {
+            return Err("R009");
+        }
+        *newest = connection;
+        shard.apply(transaction).map_err(Rejection::code)?;
         // Sent before the lock is released, so one client's transactions are stored
         // in the order they were applied. If writing has failed, `saved` reports it.
         self.journal.send(Entry::Applied(line.to_owned())).ok();

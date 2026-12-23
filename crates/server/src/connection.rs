@@ -15,9 +15,10 @@ use crate::{Limits, ledger::Ledger};
 /// Serves one sender until it finishes, breaks the protocol or is told to stop.
 ///
 /// Every row is answered in order with its number and `ok` or a code, so the
-/// sender knows how far it got.
+/// sender knows how far it got. A newer connection has a higher `number`.
 pub async fn serve(
     mut stream: TcpStream,
+    number: u64,
     ledger: Arc<Ledger>,
     limits: Limits,
     mut stop: watch::Receiver<bool>,
@@ -78,12 +79,16 @@ pub async fn serve(
         record = record.saturating_add(1);
         // The connection may have broken in the middle of an amount, so a last
         // line without its end is never applied.
-        let outcome = if complete {
-            wire::parse_row(fields).and_then(|transaction| Ok(ledger.apply(transaction, text)?))
+        let transaction = if complete {
+            wire::parse_row(fields)
         } else {
             Err(RowError::Unreadable)
         };
-        let answer = outcome.map_or_else(RowError::code, |()| "ok");
+        let answer = transaction
+            .map_err(RowError::code)
+            .and_then(|transaction| ledger.apply(number, transaction, text))
+            .err()
+            .unwrap_or("ok");
         replies.extend_from_slice(format!("{record},{answer}\n").as_bytes());
     }
 

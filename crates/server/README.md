@@ -18,17 +18,17 @@ deposit,1,1,5            1,ok
 withdrawal,1,2,9         2,R003
 ```
 
-The R codes are the ones in the [main README](../../README.md#errors). Blank lines are not counted. Two codes end the connection: `E003` for a wrong header and `E005` for a line that is too long.
+The R codes are the ones in the [main README](../../README.md#errors), and `R009`, which only the server uses. Blank lines are not counted. Two codes end the connection: `E003` for a wrong header and `E005` for a line that is too long.
 
 What a sender needs to know:
 
 - **Read the answers while sending.** A sender that never reads them is disconnected.
 - **After a lost connection**, open a new one and continue from the first row without an answer. If that row had been applied, a deposit or withdrawal is answered with `R005` and changes nothing, even if the server was restarted in between. A repeated dispute step that had been applied is answered with `R007`, if you had waited for each answer.
-- **Close a lost connection with a reset** (`SO_LINGER` of 0) before you open the new one. After a normal close, your system may still deliver the unanswered row later, and a late row could then take effect out of order, a dispute step even a second time.
-- **A repeated dispute step can take effect twice** if the connection was lost while the server kept running. A reset cannot take back a row that the server has already received, and dispute steps carry no id of their own that would show the repetition. If a dispute, its repetition and a resolve are all answered with `ok` and the first copy is applied last, the deposit is held again. Deposits and withdrawals never count twice, but one whose repetition was refused can still be applied late. After a server restart no earlier copy is left, so repeating is safe if you had waited for each answer.
+- **Only a client's newest connection counts.** Once a newer connection has sent a row for a client, rows for that client that are still on their way on an older one are refused with `R009` and change nothing. So if you wait for each answer, a row you repeat never counts twice, and a repetition that was refused is not followed by a late first copy. If you get `R009` on a connection you still use, a newer one is sending for this client.
+- **Send payments only after the first answer.** Newer means connected later. If a connection breaks before it has answered anything, the server may see it only after the next one. To rule that out, start with a row that changes nothing, such as `bad`, and wait for its answer `1,R001`.
 - **Send again to the same server.** Another server has not seen the first attempt and would apply the row a second time.
 - **Wait for each answer if the order matters.** A refused row is not remembered, so it can succeed when it is sent again. If later rows were already on their way, the balances can then differ from what the file order would give.
-- **Send one client's rows over one connection at a time.** Rows on different connections have no fixed order, so a dispute could overtake its deposit.
+- **Send one client's rows over one connection at a time.** The others get `R009`. Many clients can share a connection.
 - **End every row with a line break.** A last row without one is refused with `R001`, because it may have been cut off in the middle of an amount.
 
 ## Database
@@ -79,7 +79,7 @@ printf 'type,client,tx,amount\nbad\n' | nc -N 127.0.0.1 7878
 
 ## What it does not do
 
-- **It does not know who is sending.** There is no login and no encryption, so it listens on this machine only unless told otherwise.
+- **It does not know who is sending.** There is no login and no encryption, so anyone who can connect can send for any client, and take over from the connection that did. It listens on this machine only unless told otherwise.
 - **It does not log single rows, or why a connection failed.** The answers that the sender receives are the record.
 - **It does not limit a single sender.** One machine can take all 10,000 places, and thousands of connections that send without waiting slow down the answers for everyone. On a public address, put a limit per sender in front.
 - **It does not check that ids are unique.** Only a repeat of the same kind of row for the same client is sure to be noticed. The input guarantees unique ids.
@@ -97,7 +97,7 @@ SCENARIO_CLIENTS=3000 cargo test --release -p server --test scenarios -- --nocap
 
 | Scenario | What has to be true at the end |
 |---|---|
-| A business day on three servers | Clients keep losing their connection before an answer arrives. Every answer and balance is right, and the command-line program gives the same accounts for all rows in one file. A second server on a used database is refused. |
+| A business day on three servers | Clients keep losing their connection before an answer arrives, also on dispute steps. Every answer and balance is right, and the command-line program gives the same accounts for all rows in one file. A second server on a used database is refused. |
 | Crashes and restarts | One server is killed twice and one restarted. Clients continue where they were, every payment counts exactly once, and the third server notices nothing. |
 | Hostile senders | Web requests, endless lines, binary data, cut-off rows, silence and floods change no balance and interrupt nobody. |
 
