@@ -45,6 +45,7 @@ Smaller ones:
 2. **Unit tests cover every rule** and every reason to refuse a transaction, and check that a refusal leaves balances, locks and deposits untouched.
 3. **Fixtures run through the real program.** `tests/fixtures` holds sample inputs with their expected output: disputes, odd spacing, and bad rows in the middle of a file. `tests/cli.rs` also covers Windows line endings, exit codes and failed reads and writes.
 4. **The server is tested over real connections.** `crates/server/tests` sends mixed payments on many connections at once and expects the accounts that one engine gives. It also kills the program in the middle of a flood of payments, starts it again, and checks that nothing confirmed is missing.
+5. **Real use is played through.** Three servers, each with its own database, take payments from many clients at once: ordinary ones, disputes, fraud and broken software. Servers are killed and restarted in the middle, and hostile senders join in. Every client's answers and final balance must match values written down without the engine.
 
 During development the program was also compared with separately written models on thousands of random files. Every balance matched. Those scripts are not part of the repository.
 

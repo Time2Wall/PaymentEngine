@@ -85,6 +85,22 @@ printf 'type,client,tx,amount\nbad\n' | nc -N 127.0.0.1 7878
 - **It runs once per database.** A second server on the same file stops with `E008`, because each server keeps its balances in memory. To use several servers, give each its own database and always send a client to the same server.
 - **It never forgets.** Its memory grows with every deposit and withdrawal, and its database and start time with every applied row.
 
+## Playing real use
+
+`tests/scenarios.rs` starts several servers and plays many clients against them. `cargo test` runs it with 90 clients. This plays 3,000 and prints a line for each server:
+
+```sh
+SCENARIO_CLIENTS=3000 cargo test --release -p server --test scenarios -- --nocapture --test-threads=1
+```
+
+| Scenario | What has to be true at the end |
+|---|---|
+| A business day on three servers | Every answer and balance is right, and the command-line program gives the same accounts for all rows in one file. A second server on a used database is refused. |
+| Crashes and restarts | One server is killed twice and one restarted. Clients continue where they were, every payment counts exactly once, and the third server notices nothing. |
+| Hostile senders | Web requests, endless lines, binary data, cut-off rows, silence and floods change no balance and interrupt nobody. |
+
+It needs two file descriptors per client, half of them in the servers.
+
 ## Measuring
 
 Start the server, then run the load example from a second terminal. The table in the main README used these three runs:
