@@ -14,11 +14,12 @@
     reason = "tests should stop at the first surprise"
 )]
 
+mod common;
+
 use std::{
     env, fs,
-    io::{BufRead, BufReader, Read},
-    path::{Path, PathBuf},
-    process::{Child, ChildStderr, Command, Stdio},
+    path::PathBuf,
+    process::Command,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -28,19 +29,21 @@ use std::{
 
 use tempfile::TempDir;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
     sync::watch,
     task::JoinSet,
     time::{sleep, timeout},
 };
 
+use crate::common::{PROGRAM, Program};
+
 const HEADER: &str = "type,client,tx,amount\n";
 const SERVERS: usize = 3;
-/// Small payments in the middle of every story.
-const ROUNDS: u32 = 100;
-/// Long enough for a restart under load, short enough to notice a hang.
-const PATIENCE: Duration = Duration::from_secs(30);
+/// Small payments and settled disputes in the middle of every story.
+const ROUNDS: u32 = 50;
+/// Long enough for a whole scenario, short enough to notice a hang.
+const PATIENCE: Duration = Duration::from_mins(1);
 
 /// One client: its rows, each with the answer it must get, and its final account.
 struct Client {
@@ -58,6 +61,8 @@ impl Client {
         for tx in (100..).step_by(2).take(ROUNDS as usize) {
             rounds.push((row("deposit", tx, "0.0003"), "ok"));
             rounds.push((row("withdrawal", tx + 1, "0.0001"), "ok"));
+            rounds.push((row("dispute", tx, ""), "ok"));
+            rounds.push((row("resolve", tx, ""), "ok"));
         }
         // Balances are in ten-thousandths.
         let (before, after, available, held, locked) = match id % 4 {
@@ -135,66 +140,29 @@ fn accounts<'a>(clients: impl IntoIterator<Item = &'a Arc<Client>>) -> String {
     format!("client,available,held,total,locked\n{rows}")
 }
 
-/// The program in a process of its own, on a free port.
-struct Server {
-    process: Child,
-    address: String,
-    errors: BufReader<ChildStderr>,
-}
-
-impl Server {
-    fn start(database: &Path) -> Self {
-        let mut process = Command::new(env!("CARGO_BIN_EXE_payments-server"))
-            .arg("127.0.0.1:0")
-            .arg(database)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut errors = BufReader::new(process.stderr.take().unwrap());
-        let mut started = String::new();
-        errors.read_line(&mut started).unwrap();
-        let address = started.trim().strip_prefix("listening on ").unwrap().into();
-        Self {
-            process,
-            address,
-            errors,
-        }
-    }
-
-    /// Asks the program to stop. Returns its accounts and the rest of its messages.
-    fn stop(mut self) -> (String, String) {
-        let id = self.process.id().to_string();
-        assert!(Command::new("kill").arg(id).status().unwrap().success());
-        let (mut output, mut errors) = (String::new(), String::new());
-        let stdout = self.process.stdout.as_mut().unwrap();
-        stdout.read_to_string(&mut output).unwrap();
-        self.errors.read_to_string(&mut errors).unwrap();
-        assert!(self.process.wait().unwrap().success());
-        (output, errors)
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        self.process.kill().ok();
-        self.process.wait().ok();
-    }
+/// What one client went through.
+#[derive(Default)]
+struct Played {
+    /// Connections that the server lost.
+    interrupted: usize,
+    /// Rows sent again that turned out to be applied already.
+    repeated: usize,
+    slowest: Duration,
 }
 
 /// One server through its restarts, with the clients that always use it.
 struct Site {
-    server: Server,
+    server: Program,
     database: PathBuf,
     address: watch::Sender<String>,
     clients: Vec<Arc<Client>>,
     answered: Arc<AtomicUsize>,
-    senders: JoinSet<(usize, Duration)>,
+    senders: JoinSet<Played>,
 }
 
 impl Site {
     fn open(database: PathBuf, clients: Vec<Arc<Client>>) -> Self {
-        let server = Server::start(&database);
+        let server = Program::start(&database);
         let (address, addresses) = watch::channel(server.address.clone());
         let answered = Arc::default();
         let mut senders = JoinSet::new();
@@ -218,35 +186,45 @@ impl Site {
     /// Waits until this many of every hundred rows are answered.
     async fn reached(&self, percent: usize) {
         let rows: usize = self.clients.iter().map(|it| it.rows.len()).sum();
+        let start = Instant::now();
         while self.answered.load(Ordering::Relaxed) * 100 < rows * percent {
+            assert!(start.elapsed() < PATIENCE, "a client has failed or hangs");
             sleep(Duration::from_millis(1)).await;
         }
     }
 
-    /// Starts the server again after it is gone, and tells the clients where.
-    fn restart(&mut self) {
-        self.server = Server::start(&self.database);
+    /// Ends the server with a signal, starts it again and tells the clients where.
+    fn restart(&mut self, signal: &str) {
+        let id = self.server.process.id().to_string();
+        let kill = Command::new("kill").args([signal, &id]).status();
+        assert!(kill.unwrap().success());
+        self.server.process.wait().unwrap();
+        self.server = Program::start(&self.database);
         self.address.send_replace(self.server.address.clone());
     }
 
     /// Waits for all clients, stops the server and checks every account. Returns
     /// how often a client was interrupted, and what the server wrote.
     async fn close(mut self, scenario: &str) -> (usize, String, String) {
-        let (mut interrupted, mut slowest) = (0, Duration::ZERO);
+        let mut all = Played::default();
         while let Some(sender) = self.senders.join_next().await {
-            let (interruptions, wait) = sender.unwrap();
-            interrupted += interruptions;
-            slowest = slowest.max(wait);
+            let played = sender.unwrap();
+            all.interrupted += played.interrupted;
+            all.repeated += played.repeated;
+            all.slowest = all.slowest.max(played.slowest);
         }
         let (output, errors) = self.server.stop();
         assert_eq!(output, accounts(&self.clients));
         println!(
-            "{scenario}: {} clients, {} rows, {interrupted} interruptions, \
-             slowest answer {slowest:.1?}, all answers and balances right",
+            "{scenario}: {} clients, {} rows, {} interruptions, {} repeated rows refused, \
+             slowest answer {:.1?}, all answers and balances right",
             self.clients.len(),
             self.answered.load(Ordering::Relaxed),
+            all.interrupted,
+            all.repeated,
+            all.slowest,
         );
-        (interrupted, output, errors)
+        (all.interrupted, output, errors)
     }
 }
 
@@ -256,42 +234,58 @@ async fn play(
     client: Arc<Client>,
     mut address: watch::Receiver<String>,
     answered: Arc<AtomicUsize>,
-) -> (usize, Duration) {
-    let (mut interrupted, mut slowest) = (0, Duration::ZERO);
+) -> Played {
+    let mut played = Played::default();
     let (mut next, mut sent) = (0, None);
-    loop {
+    'connection: loop {
         let server = address.borrow_and_update().clone();
         if let Ok(stream) = TcpStream::connect(server).await {
-            let mut stream = tokio::io::BufReader::new(stream);
+            let mut stream = BufReader::new(stream);
             stream.write_all(HEADER.as_bytes()).await.ok();
             while let Some((row, expected)) = client.rows.get(next) {
                 // Only a row that was sent before may turn out to be applied already.
-                let repeated = sent == Some(next) && *expected == "ok";
-                sent = Some(next);
+                let again = sent.replace(next) == Some(next);
+                if !again && loses_connection(next, row, expected) {
+                    stream.write_all(row.as_bytes()).await.ok();
+                    // Closes with a reset, as the server's README asks for.
+                    stream.get_ref().set_zero_linger().unwrap();
+                    continue 'connection;
+                }
                 let start = Instant::now();
                 let Some(answer) = ask(&mut stream, row).await else {
                     break;
                 };
-                slowest = slowest.max(start.elapsed());
-                assert!(
-                    answer == *expected || repeated && matches!(&*answer, "R005" | "R007"),
-                    "client {}: {row:?} got {answer}, not {expected}",
-                    client.id
-                );
+                played.slowest = played.slowest.max(start.elapsed());
+                if answer != *expected {
+                    let repeated = again && matches!(&*answer, "R005" | "R007");
+                    assert!(
+                        repeated && *expected == "ok",
+                        "client {}: {row:?} got {answer}, not {expected}",
+                        client.id
+                    );
+                    played.repeated += 1;
+                }
                 next += 1;
                 answered.fetch_add(1, Ordering::Relaxed);
             }
             if next == client.rows.len() {
-                return (interrupted, slowest);
+                return played;
             }
         }
-        interrupted += 1;
+        played.interrupted += 1;
         timeout(PATIENCE, address.changed()).await.unwrap().unwrap();
     }
 }
 
+/// Now and then a client loses its network before it gets the answer. Not on a dispute
+/// step: the server may still be applying the first copy, and nothing tells it apart.
+fn loses_connection(position: usize, row: &str, expected: &str) -> bool {
+    let has_id_check = row.starts_with("deposit") || row.starts_with("withdrawal");
+    position % 7 == 3 && has_id_check && expected == "ok"
+}
+
 /// The code that answers a row, or nothing when the connection is lost.
-async fn ask(stream: &mut tokio::io::BufReader<TcpStream>, row: &str) -> Option<String> {
+async fn ask(stream: &mut BufReader<TcpStream>, row: &str) -> Option<String> {
     stream.write_all(row.as_bytes()).await.ok()?;
     let mut answer = String::new();
     let read = stream.read_line(&mut answer);
@@ -318,7 +312,7 @@ async fn a_business_day_on_three_servers() {
 
     // A second server may not use a database that is in use.
     sites[0].reached(20).await;
-    let second = Command::new(env!("CARGO_BIN_EXE_payments-server"))
+    let second = Command::new(PROGRAM)
         .arg("127.0.0.1:0")
         .arg(&sites[0].database)
         .output()
@@ -327,18 +321,14 @@ async fn a_business_day_on_three_servers() {
     assert!(String::from_utf8(second.stderr).unwrap().contains("E008"));
 
     // The second client's deposit is on the second server, so the first refuses its dispute.
-    let stream = TcpStream::connect(&sites[0].server.address).await.unwrap();
-    let dispute = format!("{HEADER}dispute,2,2001,\n");
-    let answer = ask(&mut tokio::io::BufReader::new(stream), &dispute).await;
-    assert_eq!(answer.as_deref(), Some("R006"));
+    let answer = sites[0]
+        .server
+        .exchange(&format!("{HEADER}dispute,2,2001,\n"));
+    assert_eq!(answer, "1,R006\n");
 
-    let mut rows = Vec::new();
     for site in sites {
-        let (interrupted, output, _) = site.close("business day").await;
-        assert_eq!(interrupted, 0);
-        rows.extend(output.lines().skip(1).map(|row| format!("{row}\n")));
+        assert_eq!(site.close("business day").await.0, 0);
     }
-    rows.sort_by_key(|row| row.split(',').next().unwrap().parse::<u16>().unwrap());
 
     // The command-line program gives the same accounts for all rows in one file.
     let mut file = HEADER.to_owned();
@@ -355,9 +345,10 @@ async fn a_business_day_on_three_servers() {
         .arg(transactions)
         .output()
         .unwrap();
+    let errors = String::from_utf8(program.stderr).unwrap();
+    assert!(program.status.success(), "{errors}");
     let output = String::from_utf8(program.stdout).unwrap();
     assert_eq!(output, accounts(&clients));
-    assert_eq!(output.split_once('\n').unwrap().1, rows.concat());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -365,26 +356,29 @@ async fn crashes_and_restarts_apply_every_payment_once() {
     let folder = TempDir::new().unwrap();
     let mut sites = open_sites(&folder, &clients());
 
+    // A planned restart, at its own pace beside the crashes.
+    let mut planned = sites.remove(1);
+    let planned = tokio::spawn(async move {
+        planned.reached(50).await;
+        planned.restart("-TERM");
+        planned
+    });
     for percent in [25, 60] {
         sites[0].reached(percent).await;
-        sites[0].server.process.kill().unwrap();
-        sites[0].server.process.wait().unwrap();
-        sites[0].restart();
+        sites[0].restart("-KILL");
     }
-    // A planned restart. The old server has to be gone before the new one starts.
-    sites[1].reached(75).await;
-    let id = sites[1].server.process.id().to_string();
-    assert!(Command::new("kill").arg(id).status().unwrap().success());
-    assert!(sites[1].server.process.wait().unwrap().success());
-    sites[1].restart();
+    sites.push(planned.await.unwrap());
 
-    let names = ["crashed twice", "restarted once", "left alone"];
-    let disturbed = [true, true, false];
-    for ((site, name), disturbed) in sites.into_iter().zip(names).zip(disturbed) {
+    let expected = [
+        ("crashed twice", true),
+        ("left alone", false),
+        ("restarted once", true),
+    ];
+    for (site, (name, disturbed)) in sites.into_iter().zip(expected) {
         let database = site.database.clone();
         let (interrupted, output, _) = site.close(name).await;
         assert_eq!(interrupted > 0, disturbed, "{name}");
-        assert_eq!(Server::start(&database).stop().0, output, "{name}");
+        assert_eq!(Program::start(&database).stop().0, output, "{name}");
     }
 }
 

@@ -5,14 +5,16 @@
     reason = "tests should stop at the first surprise"
 )]
 
+mod common;
+
 use std::{
     ffi::OsStr,
     fmt::Write,
     fs,
-    io::{BufRead, BufReader, Read},
+    io::Read,
     net::SocketAddr,
     path::{Path, PathBuf},
-    process::{Child, ChildStderr, Command, Stdio},
+    process::Command,
     time::Duration,
 };
 
@@ -26,6 +28,8 @@ use tokio::{
     task::{JoinHandle, JoinSet},
     time::timeout,
 };
+
+use crate::common::{PROGRAM, Program};
 
 const HEADER: &str = "type,client,tx,amount\n";
 
@@ -477,8 +481,6 @@ async fn a_database_in_use_or_of_another_kind_is_refused() {
     assert_eq!(error, "it holds something this program did not write");
 }
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_payments-server");
-
 #[cfg(unix)]
 #[tokio::test]
 async fn every_database_name_is_a_file_that_only_its_user_can_read() {
@@ -505,60 +507,6 @@ async fn every_database_name_is_a_file_that_only_its_user_can_read() {
         let mut command = Command::new(PROGRAM);
         let program = Program::spawn(command.current_dir(folder.path()), Path::new(name));
         assert_eq!(program.stop().0, accounts("1,0.0000,5.0000,5.0000,false\n"));
-    }
-}
-
-/// The program itself, in a process of its own.
-#[cfg(unix)]
-struct Program {
-    process: Child,
-    address: String,
-    errors: BufReader<ChildStderr>,
-}
-
-#[cfg(unix)]
-impl Program {
-    fn start(database: &Path) -> Self {
-        Self::spawn(&mut Command::new(PROGRAM), database)
-    }
-
-    fn spawn(command: &mut Command, database: &Path) -> Self {
-        let mut process = command
-            .arg("127.0.0.1:0")
-            .arg(database)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut errors = BufReader::new(process.stderr.take().unwrap());
-        let mut started = String::new();
-        errors.read_line(&mut started).unwrap();
-        let address = started.trim().strip_prefix("listening on ").unwrap().into();
-        Self {
-            process,
-            address,
-            errors,
-        }
-    }
-
-    fn exchange(&self, input: &str) -> String {
-        let mut stream = std::net::TcpStream::connect(&self.address).unwrap();
-        std::io::Write::write_all(&mut stream, input.as_bytes()).unwrap();
-        stream.shutdown(std::net::Shutdown::Write).unwrap();
-        let mut answers = String::new();
-        stream.read_to_string(&mut answers).unwrap();
-        answers
-    }
-
-    /// Asks the program to stop. Returns what it wrote to both outputs.
-    fn stop(mut self) -> (String, String) {
-        let id = self.process.id().to_string();
-        assert!(Command::new("kill").arg(id).status().unwrap().success());
-        let output = self.process.wait_with_output().unwrap();
-        assert!(output.status.success());
-        let mut errors = String::new();
-        self.errors.read_to_string(&mut errors).unwrap();
-        (String::from_utf8(output.stdout).unwrap(), errors)
     }
 }
 

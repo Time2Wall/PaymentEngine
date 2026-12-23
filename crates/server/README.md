@@ -24,7 +24,7 @@ What a sender needs to know:
 
 - **Read the answers while sending.** A sender that never reads them is disconnected.
 - **After a lost connection**, open a new one and continue from the first row without an answer. If that row had been applied, a deposit or withdrawal is answered with `R005` and changes nothing, even if the server was restarted in between. A repeated dispute step that had been applied is answered with `R007`, if you had waited for each answer.
-- **Close a lost connection with a reset** (`SO_LINGER` of 0) before you open the new one. After a normal close, your system may still deliver the unanswered row later, and a late dispute step or withdrawal could then take effect a second time or out of order.
+- **Close a lost connection with a reset** (`SO_LINGER` of 0) before you open the new one. After a normal close, your system may still deliver the unanswered row later, and a late dispute step or withdrawal could then take effect a second time or out of order. A row that the server had already received can still be applied, so wait for the answer to the repeated row before you send the next one.
 - **Send again to the same server.** Another server has not seen the first attempt and would apply the row a second time.
 - **Wait for each answer if the order matters.** A refused row is not remembered, so it can succeed when it is sent again. If later rows were already on their way, the balances can then differ from what the file order would give.
 - **Send one client's rows over one connection at a time.** Rows on different connections have no fixed order, so a dispute could overtake its deposit.
@@ -87,19 +87,22 @@ printf 'type,client,tx,amount\nbad\n' | nc -N 127.0.0.1 7878
 
 ## Playing real use
 
-`tests/scenarios.rs` starts several servers and plays many clients against them. `cargo test` runs it with 90 clients. This plays 3,000 and prints a line for each server:
+`tests/scenarios.rs` starts several servers and plays many clients against them. `cargo test --workspace` runs it with 90 clients. This plays 3,000 and prints a line for each server:
 
 ```sh
+ulimit -n 10000
 SCENARIO_CLIENTS=3000 cargo test --release -p server --test scenarios -- --nocapture --test-threads=1
 ```
 
 | Scenario | What has to be true at the end |
 |---|---|
-| A business day on three servers | Every answer and balance is right, and the command-line program gives the same accounts for all rows in one file. A second server on a used database is refused. |
+| A business day on three servers | Clients keep losing their connection before an answer arrives. Every answer and balance is right, and the command-line program gives the same accounts for all rows in one file. A second server on a used database is refused. |
 | Crashes and restarts | One server is killed twice and one restarted. Clients continue where they were, every payment counts exactly once, and the third server notices nothing. |
 | Hostile senders | Web requests, endless lines, binary data, cut-off rows, silence and floods change no balance and interrupt nobody. |
 
-It needs two file descriptors per client, half of them in the servers.
+The test needs at least one open file per client, and each server one per client of its own.
+
+This does not test a power cut or a failing disk, and all servers share one machine.
 
 ## Measuring
 
