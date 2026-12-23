@@ -1,6 +1,6 @@
-# Business decisions
+# Decisions
 
-Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why.
+Some cases can reasonably be handled in more than one way. These are the rules this engine follows, and why. The first five are business rules, the sixth is about storage.
 
 ## 1. Only deposits can be disputed
 

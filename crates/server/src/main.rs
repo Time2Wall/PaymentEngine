@@ -23,11 +23,6 @@ const DEFAULT_ADDRESS: &str = "127.0.0.1:7878";
 /// Created in the current folder when it does not exist.
 const DEFAULT_DATABASE: &str = "payments.db";
 
-/// Connections that may wait to be accepted, as many as the server takes at once.
-/// After a restart all senders come back together, before the accounts are restored.
-/// The system may allow fewer.
-const BACKLOG: u32 = 10_000;
-
 #[tokio::main]
 async fn main() -> ExitCode {
     let mut arguments = env::args_os().skip(1);
@@ -46,7 +41,8 @@ async fn main() -> ExitCode {
         .ok();
         return ExitCode::from(2);
     };
-    let (listener, stop) = match (listen(address), stop_signal()) {
+    let limits = Limits::default();
+    let (listener, stop) = match (listen(address, limits.connections), stop_signal()) {
         (Ok(listener), Ok(stop)) => (listener, stop),
         (Err(error), _) | (_, Err(error)) => {
             writeln!(
@@ -62,7 +58,7 @@ async fn main() -> ExitCode {
         writeln!(io::stderr(), "listening on {address}").ok();
     }
 
-    let run = server::run(listener, Path::new(&database), Limits::default(), stop);
+    let run = server::run(listener, Path::new(&database), limits, stop);
     let outcome = match run.await {
         Ok(outcome) => outcome,
         Err(error) => {
@@ -89,7 +85,9 @@ async fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn listen(address: SocketAddr) -> io::Result<TcpListener> {
+/// Lets as many connections wait as the server takes at once, if the system allows it.
+/// After a restart all senders come back together, before the accounts are restored.
+fn listen(address: SocketAddr, connections: usize) -> io::Result<TcpListener> {
     let socket = if address.is_ipv4() {
         TcpSocket::new_v4()?
     } else {
@@ -99,7 +97,7 @@ fn listen(address: SocketAddr) -> io::Result<TcpListener> {
     #[cfg(unix)]
     socket.set_reuseaddr(true)?;
     socket.bind(address)?;
-    socket.listen(BACKLOG)
+    socket.listen(u32::try_from(connections).unwrap_or(u32::MAX))
 }
 
 /// Completes on Ctrl-C, or on the signal that service managers send.

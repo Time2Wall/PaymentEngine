@@ -7,7 +7,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Sora:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* Layout idea: one wide drawing on top, its explanation beside it, then two smaller working figures. */
 :root {
   --bg: #f7f4ee;
   --surface: #ffffff;
@@ -60,7 +59,6 @@ svg .bound-title { font-size: 12px; font-weight: 600; fill: var(--muted); letter
 .node.sel rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.4; }
 .node.hit rect { stroke: var(--ok); stroke-width: 3; }
 .node.stop rect { stroke: var(--bad); stroke-width: 3; }
-.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .detail { border-left: 3px solid var(--accent); padding: 4px 0 4px 16px; display: grid; gap: 8px; min-height: 150px; align-content: start; }
 .detail h3 { margin: 0; font-size: 1rem; font-weight: 600; }
 .detail .where { font-family: var(--font-mono); font-size: .8rem; color: var(--muted); }
@@ -231,7 +229,7 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
           <thead><tr><th>Client</th><th class="num">Available</th><th class="num">Held</th><th class="num">Total</th><th>Locked</th></tr></thead>
           <tbody id="accts"><tr><td colspan="5" class="note">No accounts yet.</td></tr></tbody>
         </table>
-        <p class="note">This example follows the same rules with a small script on this page. The simulator runs the real engine.</p>
+        <p class="note">A small script on this page illustrates the rules. It does not check for repeated ids or very large balances. The simulator runs the real engine.</p>
       </div>
     </div>
   </section>
@@ -255,7 +253,7 @@ const DETAILS = {
   shard: { t: "Shards", w: "crates/server/src/ledger.rs, [Mutex<Shard>; 16]", p: ["Each client belongs to one shard. A dispute must name the owner of its deposit, so no transaction needs two shards.", "Threads working on different shards do not wait for each other, and the pause when a table grows is shorter.", "Applied withdrawal ids are remembered here, so that a repeated one is refused. Like the deposits, they stay in memory too.", "The gap: a deposit id used by two clients in different shards is not noticed. The input guarantees unique ids."] },
   journal: { t: "Writer thread", w: "crates/server/src/journal.rs", p: ["Saves applied rows in the order they were applied, and tells the connections when they are safely on disk.", "Waiting for a disk is slow, so all rows that arrive during one wait share the next commit. That is what keeps thousands of connections fast.", "If saving fails, nothing more is confirmed and the server stops with error E008."] },
   database: { t: "SQLite database", w: "table applied: position, type, client, tx, amount", p: ["Holds what happened, not the balances. A start applies every row again, so the rules exist only in the engine.", "Survives a crash of the program and a power cut. A test kills the server in the middle of a flood of payments and checks that nothing confirmed is missing.", "One server at a time: a second one that opens the same file is refused.", "Contains payment data, so the server creates the file for its own user only."] },
-  sim: { t: "Simulator (optional)", w: "crates/simulator + web/", p: ["A static page that steps through transactions using the same engine, compiled to WebAssembly.", "No server and no REST API. Left out of the default build, so the command-line program never depends on it."] }
+  sim: { t: "Simulator (optional)", w: "crates/simulator + web/", p: ["A static page that steps through transactions using the same engine, compiled to WebAssembly.", "Left out of the default build, so the command-line program never depends on it."] }
 };
 const inServer = n => n.closest("section").getAttribute("aria-labelledby") === "h-server";
 const nodes = [...document.querySelectorAll(".node")];

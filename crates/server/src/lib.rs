@@ -14,7 +14,7 @@ use std::{
 
 use engine::{Account, ClientId};
 use tokio::{
-    net::{TcpListener, TcpStream},
+    net::TcpListener,
     sync::watch,
     task::{JoinError, JoinSet},
     time::{sleep, timeout},
@@ -94,7 +94,7 @@ pub async fn run(
             accepted = listener.accept(), if connections.len() < limits.connections => {
                 match accepted {
                     Ok((stream, _)) => {
-                        connections.spawn(serve(stream, Arc::clone(&ledger), limits, stopping.clone()));
+                        connections.spawn(connection::serve(stream, Arc::clone(&ledger), limits, stopping.clone()));
                     }
                     Err(error) => {
                         if !warned {
@@ -127,15 +127,6 @@ pub async fn run(
     drop(ledger);
     writer.await.unwrap_or(Err(DatabaseError::Stopped))?;
     Ok(outcome)
-}
-
-async fn serve(
-    stream: TcpStream,
-    ledger: Arc<Ledger>,
-    limits: Limits,
-    stopping: watch::Receiver<bool>,
-) -> io::Result<()> {
-    connection::serve(stream, &ledger, &limits, stopping).await
 }
 
 impl Outcome {

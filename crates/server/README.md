@@ -23,7 +23,9 @@ The R codes are the ones in the [main README](../../README.md#errors). Blank lin
 What a sender needs to know:
 
 - **Read the answers while sending.** A sender that never reads them is disconnected.
-- **After a lost connection**, open a new one and continue from the first row without an answer. If that row had been applied, a deposit or withdrawal is answered with `R005` and changes nothing, even if the server was restarted in between. A repeated dispute step that had been applied is answered with `R007`.
+- **After a lost connection**, open a new one and continue from the first row without an answer. If that row had been applied, a deposit or withdrawal is answered with `R005` and changes nothing, even if the server was restarted in between. A repeated dispute step that had been applied is answered with `R007`, if you had waited for each answer.
+- **Close a lost connection with a reset** (`SO_LINGER` of 0) before you open the new one. After a normal close, your system may still deliver the unanswered row later, and a late dispute step or withdrawal could then take effect a second time or out of order.
+- **Send again to the same server.** Another server has not seen the first attempt and would apply the row a second time.
 - **Wait for each answer if the order matters.** A refused row is not remembered, so it can succeed when it is sent again. If later rows were already on their way, the balances can then differ from what the file order would give.
 - **Send one client's rows over one connection at a time.** Rows on different connections have no fixed order, so a dispute could overtake its deposit.
 - **End every row with a line break.** A last row without one is refused with `R001`, because it may have been cut off in the middle of an amount.
@@ -58,7 +60,7 @@ After E001 the exit code is 2, and after E004, E006 or E008 it is 1. E007 does n
 
 | Limit | Value | Why |
 |---|---|---|
-| Connections | 10,000 | More wait in the operating system's queue. |
+| Connections | 10,000 | More wait in the operating system's queue, as far as it allows (`net.core.somaxconn` on Linux). |
 | Line | 1,024 bytes | Far more than a valid row needs. |
 | Time for one line, or for reading answers | 60 seconds | Counts for the whole line, so sending it byte by byte does not extend it. |
 | Time to read the last answers when the server closes a connection | 3 seconds | Closing at once could lose answers that are still on their way. |
@@ -77,6 +79,7 @@ printf 'type,client,tx,amount\nbad\n' | nc -N 127.0.0.1 7878
 ## What it does not do
 
 - **It does not know who is sending.** There is no login and no encryption, so it listens on this machine only unless told otherwise.
+- **It does not log single rows, or why a connection failed.** The answers that the sender receives are the record.
 - **It does not limit a single sender.** One machine can take all 10,000 places, and thousands of connections that send without waiting slow down the answers for everyone. On a public address, put a limit per sender in front.
 - **It does not check that ids are unique.** Only a repeat of the same kind of row for the same client is sure to be noticed. The input guarantees unique ids.
 - **It runs once per database.** A second server on the same file stops with `E008`, because each server keeps its balances in memory. To use several servers, give each its own database and always send a client to the same server.

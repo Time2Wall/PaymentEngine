@@ -9,6 +9,15 @@
 //! ```compile_fail,E0277
 //! println!("{:?}", engine::ClientId(1));
 //! ```
+//! ```compile_fail,E0277
+//! println!("{:?}", engine::TxId(1));
+//! ```
+//! ```compile_fail,E0277
+//! println!("{:?}", "1".parse::<engine::Amount>().ok());
+//! ```
+//! ```compile_fail,E0277
+//! println!("{:?}", engine::Account::default());
+//! ```
 
 mod account;
 mod amount;

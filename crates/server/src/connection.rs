@@ -1,6 +1,6 @@
 //! One sender: reads rows, applies them and answers each one.
 
-use std::{io, str};
+use std::{io, str, sync::Arc};
 
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
@@ -18,8 +18,8 @@ use crate::{Limits, ledger::Ledger};
 /// sender knows how far it got.
 pub async fn serve(
     mut stream: TcpStream,
-    ledger: &Ledger,
-    limits: &Limits,
+    ledger: Arc<Ledger>,
+    limits: Limits,
     mut stop: watch::Receiver<bool>,
 ) -> io::Result<()> {
     // Answers are small. Without this, the system holds some back to send more at once.
@@ -37,7 +37,7 @@ pub async fn serve(
     loop {
         // Answer in batches, but never make the sender wait for an answer.
         if !input.buffer().contains(&b'\n') {
-            send(&mut output, &mut replies, ledger, limits).await?;
+            send(&mut output, &mut replies, &ledger, &limits).await?;
         }
 
         line.clear();
@@ -90,7 +90,7 @@ pub async fn serve(
     if let Some(code) = refused {
         replies.extend_from_slice(format!("{code}\n").as_bytes());
     }
-    send(&mut output, &mut replies, ledger, limits).await?;
+    send(&mut output, &mut replies, &ledger, &limits).await?;
     output.shutdown().await?;
     // Closing with unread input would reset the connection, and the sender could
     // lose answers that are still on their way. Read on for a moment instead.
