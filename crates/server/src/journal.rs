@@ -119,9 +119,11 @@ impl Journal {
         // EXCLUSIVE keeps a second server away.
         connection.execute_batch("PRAGMA locking_mode = EXCLUSIVE")?;
         // Another table means another program, or an earlier version of this one. Its
-        // payments would be missing without a word.
+        // payments would be missing without a word. SQLite adds tables of its own, for
+        // example after `ANALYZE`, and reserves the names that start with `sqlite_`.
         let foreign = "SELECT count(*) FROM sqlite_schema
-            WHERE type = 'table' AND name NOT IN ('answers', 'events')";
+            WHERE type = 'table' AND name NOT IN ('answers', 'events')
+            AND name NOT LIKE 'sqlite~_%' ESCAPE '~'";
         if connection.query_row(foreign, (), |row| row.get::<_, i64>(0))? > 0 {
             return Err(DatabaseError::Foreign);
         }

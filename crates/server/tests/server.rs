@@ -719,6 +719,23 @@ async fn a_database_in_use_or_of_another_kind_is_refused() {
     assert_eq!(mode, "delete");
 }
 
+#[tokio::test]
+async fn a_database_with_a_table_of_sqlite_itself_still_starts() {
+    let folder = TempDir::new().unwrap();
+    let database = folder.path().join("test.db");
+    let server = Server::start_with(database.clone(), Limits::default(), ()).await;
+    server.exchange(format!("{HEADER}deposit,1,1,5\n")).await;
+    server.stop().await;
+
+    // Someone who audits the records may run this. It adds the table `sqlite_stat1`.
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection.execute_batch("ANALYZE").unwrap();
+    drop(connection);
+    let server = Server::start_with(database, Limits::default(), folder).await;
+    let (accounts_after, ..) = server.stop().await;
+    assert_eq!(accounts_after, accounts("1,5.0000,0.0000,5.0000,false\n"));
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn every_database_name_is_a_file_that_only_its_user_can_read() {
