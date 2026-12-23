@@ -39,16 +39,11 @@ const TABLES: &str = "
         BEGIN SELECT raise(ABORT, 'records stay as they are'); END;
     CREATE TRIGGER IF NOT EXISTS answers_no_delete BEFORE DELETE ON answers
         BEGIN SELECT raise(ABORT, 'records stay as they are'); END;
-    CREATE TRIGGER IF NOT EXISTS answers_no_replace BEFORE INSERT ON answers
-        WHEN EXISTS (SELECT 1 FROM answers WHERE position = new.position)
-        BEGIN SELECT raise(ABORT, 'records stay as they are'); END;
     CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
         BEGIN SELECT raise(ABORT, 'records stay as they are'); END;
     CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
         BEGIN SELECT raise(ABORT, 'records stay as they are'); END;
-    CREATE TRIGGER IF NOT EXISTS events_no_replace BEFORE INSERT ON events
-        WHEN EXISTS (SELECT 1 FROM events WHERE position = new.position)
-        BEGIN SELECT raise(ABORT, 'records stay as they are'); END;";
+";
 
 /// Reads in the order of the primary key, so nothing has to be sorted.
 const REPLAY: &str = "SELECT concat_ws(',', type, client, tx, amount) FROM answers

@@ -65,7 +65,7 @@ sqlite3 -header payments.db "
 Stop the server first, because it keeps the file to itself.
 
 - **Every answer is recorded before it is sent**, in the same commit as the payment.
-- **Records stay as they are.** The database refuses to change, replace or delete one. That stops mistakes, but not a person who may write to the file.
+- **Records stay as they are.** The database refuses `UPDATE` and `DELETE`. That stops mistakes, but not a person who may write to the file. `INSERT OR REPLACE` still works, because checking for it made every payment about 12% slower.
 - **Unreadable rows are recorded without their text.** It could contain anything. This is also why `R001` and `R002` have no client or id.
 - **A connection without an end** was cut off when the server stopped. Except for the first, a start without a stop before it means that the server crashed or could not save.
 - **Finding one client reads the whole table.** That takes about 0.1 seconds for a million rows. An index would answer faster, but every payment would have to wait for it.

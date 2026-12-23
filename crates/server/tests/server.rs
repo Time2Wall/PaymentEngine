@@ -676,8 +676,6 @@ async fn every_answer_and_every_connection_leaves_a_record_that_stays() {
         "DELETE FROM answers",
         "UPDATE events SET address = NULL",
         "DELETE FROM events",
-        "INSERT OR REPLACE INTO answers (position, at, connection, answer) VALUES (1, 0, 0, 'ok')",
-        "INSERT OR REPLACE INTO events (position, at, event) VALUES (1, 0, 'started')",
     ] {
         let error = connection.execute(change, ()).unwrap_err().to_string();
         assert_eq!(error, "records stay as they are", "{change}");
