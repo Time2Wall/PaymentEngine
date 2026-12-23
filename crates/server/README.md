@@ -36,6 +36,7 @@ The database is a single table, `applied`, with one row for every transaction th
 - **One commit serves many rows.** While the disk is busy, new rows wait and then share the next commit.
 - **If saving fails, the server stops.** Rows it could not save are never confirmed, and it prints no accounts.
 - **It contains payment data.** The server creates the file so that only its user can read it (on Unix). A file that already exists keeps its permissions. The accounts printed at the end are payment data too, and the file they are redirected to gets your shell's usual permissions.
+- **There is one copy.** If the disk is lost, every payment since your last copy of the file is lost, and copying needs a short stop.
 - **Copy it only after a clean stop.** While the server runs, and after a crash, the newest payments are in a second file whose name ends in `-wal`. After a crash, start and stop the server once before copying, or keep both files together.
 - **Only applied rows are stored.** An account that never had one, because its first withdrawal was refused, is not there after a restart.
 
@@ -61,15 +62,24 @@ After E001 the exit code is 2, and after E004, E006 or E008 it is 1. E007 does n
 | Line | 1,024 bytes | Far more than a valid row needs. |
 | Time for one line, or for reading answers | 60 seconds | Counts for the whole line, so sending it byte by byte does not extend it. |
 | Time to read the last answers when the server closes a connection | 3 seconds | Closing at once could lose answers that are still on their way. |
-| Time to finish when the server stops | 8 seconds | After that the remaining connections are closed. A slow disk can add to it, because the last payments are still saved. |
+| Time to finish when the server stops | 8 seconds | After that the remaining connections are closed. A slow disk can add to it, because the last payments are still saved. If the disk never answers, only a forced kill ends the server. That is safe: rows it could not save were never confirmed. |
 
 Every connection needs a file descriptor. If the system allows fewer than you need, raise the limit first, for example with `ulimit -n 20000`. The server says so once, with `E007`, when connections have to wait for that reason.
+
+## Is it ready?
+
+`listening on` appears before the accounts are restored, so an open port does not mean that the server answers yet. To check, send the header and an unreadable row. The answer `1,R001` means that it is ready, and no account changes:
+
+```sh
+printf 'type,client,tx,amount\nbad\n' | nc -N 127.0.0.1 7878
+```
 
 ## What it does not do
 
 - **It does not know who is sending.** There is no login and no encryption, so it listens on this machine only unless told otherwise.
 - **It does not limit a single sender.** One machine can take all 10,000 places, and thousands of connections that send without waiting slow down the answers for everyone. On a public address, put a limit per sender in front.
 - **It does not check that ids are unique.** Only a repeat of the same kind of row for the same client is sure to be noticed. The input guarantees unique ids.
+- **It runs once per database.** A second server on the same file stops with `E008`, because each server keeps its balances in memory. To use several servers, give each its own database and always send a client to the same server.
 - **It never forgets.** Its memory grows with every deposit and withdrawal, and its database and start time with every applied row.
 
 ## Measuring

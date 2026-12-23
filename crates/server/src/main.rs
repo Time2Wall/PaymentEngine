@@ -23,8 +23,10 @@ const DEFAULT_ADDRESS: &str = "127.0.0.1:7878";
 /// Created in the current folder when it does not exist.
 const DEFAULT_DATABASE: &str = "payments.db";
 
-/// Connections that may wait to be accepted. Room for a burst of senders.
-const BACKLOG: u32 = 1024;
+/// Connections that may wait to be accepted, as many as the server takes at once.
+/// After a restart all senders come back together, before the accounts are restored.
+/// The system may allow fewer.
+const BACKLOG: u32 = 10_000;
 
 #[tokio::main]
 async fn main() -> ExitCode {
