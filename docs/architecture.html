@@ -57,8 +57,6 @@ svg .bound-title { font-size: 12px; font-weight: 600; fill: var(--muted); letter
 .node:hover rect, .node:focus-visible rect { stroke: var(--accent); stroke-width: 2.4; }
 .node:focus { outline: none; }
 .node.sel rect { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.4; }
-.node.hit rect { stroke: var(--ok); stroke-width: 3; }
-.node.stop rect { stroke: var(--bad); stroke-width: 3; }
 .detail { border-left: 3px solid var(--accent); padding: 4px 0 4px 16px; display: grid; gap: 8px; min-height: 150px; align-content: start; }
 .detail h3 { margin: 0; font-size: 1rem; font-weight: 600; }
 .detail .where { font-family: var(--font-mono); font-size: .8rem; color: var(--muted); }
@@ -69,9 +67,8 @@ table { border-collapse: collapse; width: 100%; font-size: .875rem; }
 th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); }
 td.num, th.num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .txlist { font-family: var(--font-mono); font-size: .82rem; list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-.txlist li { padding: 4px 10px; display: flex; gap: 10px; justify-content: space-between; border-bottom: 1px solid var(--line); color: var(--muted); }
+.txlist li { border-bottom: 1px solid var(--line); color: var(--muted); }
 .txlist li:last-child { border-bottom: 0; }
-.txlist li.done { color: var(--ink); }
 .txlist li.cur { background: var(--accent-soft); color: var(--ink); }
 .pill { font-family: var(--font-mono); font-size: .72rem; border-radius: 99px; padding: 0 8px; border: 1px solid currentColor; white-space: nowrap; }
 .pill.ok { color: var(--ok); } .pill.bad { color: var(--bad); }
@@ -80,19 +77,103 @@ button { font: inherit; font-weight: 500; padding: 6px 16px; border-radius: 6px;
 button.ghost { background: transparent; color: var(--accent); }
 button:disabled { opacity: .45; cursor: default; }
 button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.why { min-height: 3em; }
 .note { font-size: .82rem; color: var(--muted); }
+nav { display: flex; gap: 6px 20px; flex-wrap: wrap; margin-top: 12px; }
+a { color: var(--accent); text-underline-offset: 3px; }
+.picks { display: flex; gap: 8px; flex-wrap: wrap; }
+.picks button { background: transparent; color: var(--ink); border-color: var(--line); padding: 5px 12px; font-size: .875rem; }
+.picks button[aria-pressed="true"] { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.play { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.txlist:empty { display: none; }
+.stage { display: grid; gap: 16px; min-width: 0; }
+.txlist button { all: unset; box-sizing: border-box; width: 100%; padding: 5px 10px; display: flex; gap: 10px; justify-content: space-between; cursor: pointer; }
+.txlist button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.checks { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.checks li { flex: 1 1 130px; border: 1px solid var(--line); border-top: 4px solid var(--ok); border-radius: 6px; padding: 8px 10px; font-size: .84rem; }
+.checks li b { display: block; font-weight: 500; color: var(--ok); }
+.checks li.no { border-top-color: var(--bad); } .checks li.no b { color: var(--bad); }
+.checks li.skip { border-top-color: var(--line); color: var(--muted); } .checks li.skip b { color: var(--muted); }
+.bars { display: grid; gap: 8px; }
+.bar { display: grid; grid-template-columns: 76px minmax(0, 1fr) 150px; gap: 10px; align-items: center; font-size: .875rem; }
+.bar .track { position: relative; height: 20px; background: var(--accent-soft); border-radius: 4px; }
+.bar i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: var(--ok); }
+.bar i.held { background: var(--accent); } .bar i.debt { background: var(--bad); }
+.bar .zero { position: absolute; top: -3px; bottom: -3px; border-left: 2px solid var(--ink); }
+.bar output { font-family: var(--font-mono); font-size: .8rem; text-align: right; }
+.because { border-left: 3px solid var(--accent); padding-left: 14px; display: grid; gap: 4px; min-height: 5.5em; align-content: start; }
+.because .note { font-size: .875rem; }
+.own { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.own label { display: grid; gap: 2px; font-size: .82rem; color: var(--muted); }
+.own input, .own select { font: inherit; font-size: .9rem; width: 7.5em; padding: 5px 8px; border: 1px solid var(--muted); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.own select { width: 9em; }
+[hidden] { display: none !important; }
+.lanes { display: grid; grid-template-columns: 1fr 1.25fr 1fr 1fr; gap: 26px; }
+.lane { position: relative; border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 8px; align-content: start; min-height: 250px; }
+.lane > h3 { margin: 0; font-size: .875rem; font-weight: 600; }
+.lane:not(:last-child)::after { content: "\2192"; position: absolute; right: -21px; top: 46%; color: var(--muted); }
+.lane.off { border-style: dashed; border-color: var(--bad); }
+.slot { border: 1px dashed var(--line); border-radius: 6px; padding: 7px; display: grid; gap: 6px; align-content: start; min-height: 84px; font-size: .8rem; }
+.slot .money { font-family: var(--font-mono); }
+.slot.busy { border: 2px solid var(--accent); padding: 6px; }
+.slot .said { font-family: var(--font-mono); font-weight: 500; color: var(--ok); } .slot .said.bad { color: var(--bad); }
+.chip { display: block; width: fit-content; max-width: 100%; font-family: var(--font-mono); font-size: .74rem; padding: 3px 8px; border-radius: 5px; background: var(--accent); color: var(--surface); }
+.chip.wait { background: transparent; color: var(--accent); outline: 1px dashed var(--accent); }
+.guards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 8px 20px; margin: 0; padding: 0; list-style: none; font-size: .84rem; color: var(--muted); }
+.guards li { border-left: 3px solid var(--line); padding: 2px 0 2px 10px; }
+.guards b { display: block; font-weight: 600; color: var(--ink); }
+.guards li.on { border-left-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+@media (max-width: 820px) {
+  .play, .lanes { grid-template-columns: minmax(0, 1fr); }
+  .lane { min-height: 0; } .slot { min-height: 60px; }
+  .lane:not(:last-child)::after { content: "\2193"; right: 50%; top: auto; bottom: -24px; }
+  .bar { grid-template-columns: 70px minmax(0, 1fr); } .bar output { grid-column: 2; text-align: left; }
+}
 </style>
 </head>
 <body>
 <main>
   <header>
     <h1>Payments engine architecture</h1>
-    <p class="lead">The rules of money live in one engine crate. A command-line program feeds it from a file, and an optional server feeds it from thousands of connections at once. Click any box to see what it does and what it protects against.</p>
+    <p class="lead">The rules of money live in one engine crate. A command-line program feeds it from a file, and an optional server feeds it from thousands of connections at once. Play a scenario to see why a payment goes through or not, and what keeps the balances right when many users send at once.</p>
+    <nav aria-label="On this page"><a href="#h-pay">What happens to a payment</a><a href="#h-many">Many users at once</a><a href="#h-flow">The parts of the program</a><a href="#h-server">The parts of the server</a></nav>
   </header>
+
+  <section aria-labelledby="h-pay">
+    <h2 id="h-pay">What happens to a payment</h2>
+    <p class="lead">Every row passes a few checks. If one fails, the row is refused and no balance changes. Choose a scenario and send its rows one by one.</p>
+    <div class="picks" id="pay-picks"></div>
+    <form class="own" id="own" hidden>
+      <label>Type<select name="type"><option>deposit<option>withdrawal<option>dispute<option>resolve<option>chargeback<option>transfer</select></label>
+      <label>Client<input name="client" value="1" maxlength="6" inputmode="numeric"></label>
+      <label>Transaction id<input name="tx" value="1" maxlength="10" inputmode="numeric"></label>
+      <label>Amount<input name="amount" value="100" maxlength="9" inputmode="decimal"></label>
+      <button type="submit">Send</button>
+    </form>
+    <div class="play">
+      <div class="stage">
+        <ol class="txlist" id="pay-rows"></ol>
+        <div class="controls"><button id="pay-next" type="button">Send next row</button><button id="pay-back" type="button" class="ghost">Back</button></div>
+      </div>
+      <div class="stage" id="pay-stage" aria-live="polite"></div>
+    </div>
+    <p class="note">A small script on this page copies the server's rules. The command-line program follows the same ones, except that it does not notice a repeated withdrawal id. Balances too large to store exactly (R008) are left out here.</p>
+  </section>
+
+  <section aria-labelledby="h-many">
+    <h2 id="h-many">Many users at once</h2>
+    <p class="lead">Think of a bank with 16 counters. Each client always goes to the same one, and each counter serves one client at a time. Nobody hears "paid" before it is written in the book.</p>
+    <div class="picks" id="many-picks"></div>
+    <div class="because" aria-live="polite"><p id="many-text"></p><p class="note" id="many-count"></p></div>
+    <div class="controls"><button id="many-next" type="button">Next</button><button id="many-back" type="button" class="ghost">Back</button></div>
+    <div class="lanes" id="lanes"></div>
+    <h3 style="margin:8px 0 0;font-size:1rem;font-weight:600">What keeps the balances right</h3>
+    <ul class="guards" id="guards"></ul>
+    <p class="note" style="max-width:80ch"><b>Where this ends.</b> Several servers cannot share one database, so each server has its own clients. One client's rows have to go over one connection at a time. If two clients use the same transaction id, the server does not always notice; the input promises unique ids.</p>
+  </section>
 
   <section aria-labelledby="h-flow">
     <h2 id="h-flow">How a transaction travels from a file</h2>
+    <p class="lead">Click any box to see what it does and what it protects against.</p>
     <figure>
       <svg viewBox="0 0 960 470" role="img" aria-label="Rows flow from the input file through the CSV reader in the program and the row parser in the wire crate into the engine crate, which keeps accounts and deposits. Balances flow back out through the CSV writer to standard output. Rejections reach standard error as reasons only.">
         <defs>
@@ -143,6 +224,7 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 
   <section aria-labelledby="h-server">
     <h2 id="h-server">How thousands of connections share the accounts</h2>
+    <p class="lead">Click any box here too.</p>
     <figure>
       <svg viewBox="0 0 960 410" role="img" aria-label="Many senders connect to the server. The accept loop gives each connection its own task, which reads the rows and answers every one. The tasks share a ledger split by client into sixteen parts, each a lock around its own engine. A writer thread saves answered rows to a SQLite database, and only then are they answered. When the server stops, all accounts are printed to standard output.">
         <rect class="bound" x="172" y="30" width="768" height="362" rx="10"/>
@@ -213,26 +295,6 @@ button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
       <p class="note">Total is never stored. It is always computed as available plus held, so the two can never disagree.</p>
     </section>
   </div>
-
-  <section aria-labelledby="h-step">
-    <h2 id="h-step">Step through an example</h2>
-    <p class="lead">Press Step to send the next row through. The boxes it reaches light up in the drawing above, and the balances update.</p>
-    <div class="controls">
-      <button id="step" type="button">Step</button>
-      <button id="reset" type="button" class="ghost">Start over</button>
-    </div>
-    <div class="two">
-      <ol class="txlist" id="txlist"></ol>
-      <div style="display:grid;gap:12px">
-        <p class="why" id="why">Nothing has been processed yet.</p>
-        <table>
-          <thead><tr><th>Client</th><th class="num">Available</th><th class="num">Held</th><th class="num">Total</th><th>Locked</th></tr></thead>
-          <tbody id="accts"><tr><td colspan="5" class="note">No accounts yet.</td></tr></tbody>
-        </table>
-        <p class="note">A small script on this page illustrates the rules. It does not check for repeated ids or very large balances. The simulator runs the real engine.</p>
-      </div>
-    </div>
-  </section>
 </main>
 
 <script>
@@ -275,73 +337,334 @@ nodes.forEach(n => {
 show("apply", false);
 show("task", true);
 
-const TXS = [
-  ["deposit", 1, 1, 100], ["deposit", 2, 2, 50], ["withdrawal", 1, 3, 30], ["withdrawal", 2, 4, 80],
-  ["dispute", 1, 1], ["resolve", 1, 1], ["dispute", 2, 2], ["chargeback", 2, 2], ["deposit", 2, 5, 10], ["transfer", 1, 6, 5]
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+};
+const byId = id => document.getElementById(id);
+
+// ---- What happens to a payment ----
+
+const DECISIONS = {
+  1: "Decision 1: only deposits can be disputed. A withdrawal has already left the account, so there is nothing to hold.",
+  "1b": "Decision 1: the server remembers withdrawal ids, because a sender may repeat a row after a lost connection.",
+  2: "Decision 2: a dispute holds the full amount, even if the money is gone. Otherwise withdrawing quickly would be rewarded, which is the fraud that disputes exist to catch.",
+  3: "Decision 3: a locked account takes no deposits or withdrawals, but its open disputes can still finish.",
+  4: "Decision 4: a resolved deposit can be disputed again. A charged-back one cannot, because the money has been returned.",
+  5: "Decision 5: the client must match. Guessing the owner would let a record for one client freeze another client's money.",
+};
+
+const PAYMENTS = [
+  ["Paid and refused", ["deposit,1,1,100", "withdrawal,1,2,30", "withdrawal,1,3,80", "withdrawal,1,4,70"]],
+  ["A dispute that is dropped", ["deposit,1,1,100", "dispute,1,1", "withdrawal,1,2,50", "resolve,1,1", "dispute,1,1", "resolve,1,1", "withdrawal,1,3,50"]],
+  ["Fraud", ["deposit,1,1,100", "deposit,1,2,40", "dispute,1,1", "chargeback,1,1", "withdrawal,1,3,10", "deposit,1,4,10", "dispute,1,1"]],
+  ["The money is already gone", ["deposit,1,1,100", "withdrawal,1,2,80", "dispute,1,1", "chargeback,1,1"]],
+  ["A locked account", ["deposit,1,1,100", "deposit,1,2,40", "dispute,1,1", "dispute,1,2", "chargeback,1,1", "resolve,1,2", "withdrawal,1,3,40"]],
+  ["The wrong dispute", ["deposit,1,1,100", "withdrawal,1,2,30", "dispute,2,1", "dispute,1,2", "dispute,1,9", "resolve,1,1"]],
+  ["The same row twice", ["deposit,1,1,100", "deposit,1,1,100", "withdrawal,1,2,30", "withdrawal,1,2,30"]],
+  ["Broken rows", ["deposit,1,1,100", "transfer,1,2,50", "deposit,1,3,-5", "deposit,1,4,0.00001", "withdrawal,70000,5,1", "withdrawal,1,6,25.5"]],
+  ["Try your own", []],
 ];
-let i, accts, deps;
-const list = document.getElementById("txlist"), why = document.getElementById("why"), tbody = document.getElementById("accts");
-const fmt = n => n.toFixed(4);
-function acct(c) { return accts[c] ??= { a: 0, h: 0, locked: false }; }
-function apply([type, c, tx, amt]) {
-  if (!["deposit", "withdrawal", "dispute", "resolve", "chargeback"].includes(type))
-    return { stop: "parse", code: "R001", msg: "The type is not one of the five known kinds, so the row is rejected by the parser and never reaches the engine." };
+
+// Amounts are whole numbers of ten-thousandths, so nothing is rounded.
+const money = units => (units < 0 ? "-" : "") + Math.floor(Math.abs(units) / 10000) + "." + String(Math.abs(units) % 10000).padStart(4, "0");
+
+function parse(row) {
+  const [type, client, tx, amount = "", ...extra] = row.split(",").map(field => field.trim());
+  if (extra.some(Boolean)) return { code: "R001", why: "The row has an extra value. It may be half of an amount, as in 1,000." };
+  const whole = (text, max) => /^\d+$/.test(text) && Number(text) <= max;
+  if (!["deposit", "withdrawal", "dispute", "resolve", "chargeback"].includes(type)) return { code: "R001", why: "This type is not one of the five that exist." };
+  if (!whole(client, 65535)) return { code: "R001", why: "This is not a valid client number. They go from 0 to 65535." };
+  if (!whole(tx, 4294967295)) return { code: "R001", why: "This is not a valid transaction id." };
+  const transaction = { type, client: Number(client), tx: Number(tx) };
   if (type === "deposit" || type === "withdrawal") {
-    const a = acct(c);
-    if (a.locked) return { code: "R004", msg: "The account is locked after a chargeback, so it accepts no deposits or withdrawals." };
-    if (type === "deposit") { a.a += amt; deps[tx] = { c, amt, s: "clear" }; return { msg: "Available goes up by the amount. The engine remembers the deposit in case it is disputed." }; }
-    if (a.a < amt) return { code: "R003", msg: "There is not enough available, so the withdrawal fails and nothing changes." };
-    a.a -= amt; return { msg: "Available goes down by the amount. Withdrawals are not remembered." };
+    const parts = /^(\d*)(?:\.(\d*))?$/.exec(amount);
+    const decimals = (parts?.[2] ?? "").replace(/0+$/, "");
+    const units = parts && decimals.length <= 4 ? Number(parts[1]) * 10000 + Number(decimals.padEnd(4, "0")) : 0;
+    if (!units) return { code: "R002", why: "An amount must be above zero, with at most four decimal places. It is never rounded to fit." };
+    transaction.units = units;
   }
-  const d = deps[tx];
-  if (!d || d.c !== c) return { code: "R006", msg: "No deposit with that id belongs to this client, so the row is ignored." };
-  const a = acct(c);
+  return transaction;
+}
+
+const newState = () => ({ accounts: {}, deposits: {}, withdrawals: new Set() });
+
+// Applies one row and returns the checks it passed, its answer and the reason.
+function pay(state, row) {
+  const checks = [];
+  const check = (question, passed, code) => { checks.push({ question, passed, code }); return passed; };
+  const refuse = (why, decision) => ({ checks, code: checks.at(-1).code, why, decision, client: transaction.client });
+  const done = (why, decision) => ({ checks, why, decision, client: transaction.client });
+
+  const transaction = parse(row);
+  const { type, client, tx, units } = transaction;
+  if (!check("Can the row be read?", !transaction.code, transaction.code)) return refuse(transaction.why);
+
+  if (type === "deposit" || type === "withdrawal") {
+    const account = state.accounts[client] ??= { available: 0, held: 0, locked: false };
+    const seen = type === "deposit" ? tx in state.deposits : state.withdrawals.has(tx);
+    if (!check("Is the id new?", !seen, "R005")) return refuse(`A ${type} with this id was already applied, so it does not count again.`, type === "withdrawal" ? "1b" : undefined);
+    if (!check("Is the account open?", !account.locked, "R004")) return refuse("The account was locked by a chargeback.", 3);
+    if (type === "deposit") {
+      account.available += units;
+      state.deposits[tx] = { client, units, state: "clear" };
+      return done("The money is available at once. The engine remembers the deposit, in case it is disputed later.");
+    }
+    if (!check("Is there enough available?", units <= account.available, "R003")) return refuse(account.held ? "There is not enough available. Held money does not count." : "There is not enough available, so nothing is paid out, not even a part.");
+    account.available -= units;
+    state.withdrawals.add(tx);
+    return done("There is enough available, so the money is paid out.");
+  }
+
+  const deposit = state.deposits[tx];
+  if (!check("Does this client have a deposit with this id?", deposit?.client === client, "R006")) {
+    if (deposit) return refuse("The deposit belongs to another client.", 5);
+    return state.withdrawals.has(tx) ? refuse("This id is a withdrawal.", 1) : refuse("There is no such deposit, so the row is taken for a mistake.");
+  }
+  const account = state.accounts[client];
+  const [from, to] = { dispute: ["clear", "disputed"], resolve: ["disputed", "clear"], chargeback: ["disputed", "charged back"] }[type];
+  if (!check(type === "dispute" ? "Is the deposit free to dispute?" : "Is the deposit under dispute?", deposit.state === from, "R007")) {
+    return refuse(deposit.state === "charged back" ? "The deposit was charged back, and that is final." : type === "dispute" ? "The deposit is already under dispute." : "The deposit is not under dispute, so there is nothing to finish.", deposit.state === "charged back" ? 4 : undefined);
+  }
+  deposit.state = to;
+  const late = account.locked ? 3 : undefined;
   if (type === "dispute") {
-    if (d.s !== "clear") return { code: "R007", msg: "That deposit is not in a state that can be disputed." };
-    d.s = "disputed"; a.a -= d.amt; a.h += d.amt;
-    return { msg: a.a < 0 ? "The amount moves from available to held. Part of it was already withdrawn, so available goes below zero: the client now owes the difference." : "The amount moves from available to held. Total stays the same." };
+    account.available -= deposit.units;
+    account.held += deposit.units;
+    const again = deposit.resolved ? 4 : undefined;
+    return account.available < 0
+      ? done("The full amount is held. Part of it was already spent, so available goes below zero. That is what the client owes.", 2)
+      : done("The amount moves from available to held. The client still has it, but cannot spend it.", late ?? again);
   }
-  if (d.s !== "disputed") return { code: "R007", msg: "That deposit is not under dispute, so the row is ignored." };
-  if (type === "resolve") { d.s = "clear"; a.h -= d.amt; a.a += d.amt; return { msg: "The dispute is dropped. The amount moves back from held to available." }; }
-  d.s = "chargedback"; a.h -= d.amt; a.locked = true;
-  return { msg: "The dispute is upheld. The held amount leaves the account, and the account is locked for good." };
-}
-function render(res) {
-  list.innerHTML = "";
-  TXS.forEach((t, k) => {
-    const li = document.createElement("li");
-    li.className = k < i ? "done" : "";
-    if (k === i - 1) li.classList.add("cur");
-    const s = document.createElement("span"); s.textContent = t.slice(0, 3).join(", ") + ", " + (t[3] === undefined ? "" : fmt(t[3]));
-    li.appendChild(s);
-    if (t.res) { const p = document.createElement("span"); p.className = "pill " + (t.res.code ? "bad" : "ok"); p.textContent = t.res.code ? "rejected " + t.res.code : "applied"; li.appendChild(p); }
-    list.appendChild(li);
-  });
-  tbody.innerHTML = "";
-  const ids = Object.keys(accts).sort((x, y) => x - y);
-  if (!ids.length) tbody.innerHTML = '<tr><td colspan="5" class="note">No accounts yet.</td></tr>';
-  ids.forEach(c => {
-    const a = accts[c], tr = document.createElement("tr");
-    [[c, ""], [fmt(a.a), "num"], [fmt(a.h), "num"], [fmt(a.a + a.h), "num"], [a.locked ? "yes" : "no", ""]].forEach(([v, cls]) => { const td = document.createElement("td"); td.className = cls; td.textContent = v; tr.appendChild(td); });
-    tbody.appendChild(tr);
-  });
-  nodes.forEach(n => n.classList.remove("hit", "stop"));
-  if (res) {
-    const path = res.stop === "parse" ? ["file", "reader", "parse"] : ["file", "reader", "parse", "apply", "deposits", "accounts"];
-    path.forEach(id => document.querySelector(`.node[data-id="${id}"]`).classList.add("hit"));
-    if (res.code) { document.querySelector(`.node[data-id="${res.stop || "apply"}"]`).classList.replace("hit", "stop"); document.querySelector('.node[data-id="report"]').classList.add("stop"); }
-    why.textContent = res.msg;
-  } else why.textContent = "Nothing has been processed yet.";
-  if (i === TXS.length) {
-    why.textContent += " That was the last row: the writer now prints the table to standard output, and the summary reports the rejected rows by reason.";
-    ["writer", "stdout", "stderr"].forEach(id => document.querySelector(`.node[data-id="${id}"]`).classList.add("hit"));
+  account.held -= deposit.units;
+  if (type === "resolve") {
+    deposit.resolved = true;
+    account.available += deposit.units;
+    return done("The dispute is dropped, and the amount is available again.", late);
   }
-  document.getElementById("step").disabled = i === TXS.length;
+  const was = account.locked;
+  account.locked = true;
+  return done("The held amount goes back to the payer, and the account is locked.", was ? 3 : 4);
 }
-function reset() { i = 0; accts = {}; deps = {}; TXS.forEach(t => delete t.res); render(null); }
-document.getElementById("step").addEventListener("click", () => { const t = TXS[i]; t.res = apply(t); i++; render(t.res); });
-document.getElementById("reset").addEventListener("click", reset);
-reset();
+
+const NEXT_CHECKS = { deposit: 3, withdrawal: 4, dispute: 3, resolve: 3, chargeback: 3 };
+let scenario = 0, sent = 1, own = [];
+const rowsOf = index => index === PAYMENTS.length - 1 ? own : PAYMENTS[index][1];
+
+function replay(rows, count) {
+  const state = newState();
+  const results = [];
+  for (const row of rows.slice(0, count)) {
+    const before = structuredClone(state.accounts);
+    results.push({ ...pay(state, row), before, after: structuredClone(state.accounts) });
+  }
+  return results;
+}
+
+const answer = result => el("span", { className: "pill " + (result.code ? "bad" : "ok"), textContent: result.code ?? "ok" });
+
+function balances(results) {
+  const last = results.at(-1);
+  const client = last.client;
+  const now = last.after[client], old = last.before[client] ?? { available: 0, held: 0 };
+  if (!now) return el("p", { className: "note", textContent: "No account is touched." });
+  // One scale for the whole scenario, so that bars can be compared from row to row.
+  const all = replay(rowsOf(scenario), Infinity).flatMap(r => Object.values(r.after)).flatMap(a => [a.available, a.held]);
+  const low = Math.min(0, ...all), span = Math.max(1, ...all) - low;
+  const at = units => (units - low) / span * 100;
+  const place = units => ({ left: at(Math.min(0, units)) + "%", width: Math.abs(units) / span * 100 + "%" });
+  const bar = (name, was, is) => {
+    const fill = el("i", { className: name === "Held" ? "held" : is < 0 ? "debt" : "" });
+    Object.assign(fill.style, place(is));
+    if (was !== is && !matchMedia("(prefers-reduced-motion: reduce)").matches) fill.animate([place(was), place(is)], { duration: 500, easing: "ease-out" });
+    const zero = el("span", { className: "zero" });
+    zero.style.left = at(0) + "%";
+    return el("div", { className: "bar" }, name, el("div", { className: "track" }, fill, zero), el("output", { textContent: was === is ? money(is) : `${money(was)} → ${money(is)}` }));
+  };
+  return el("div", { className: "bars" },
+    el("b", { textContent: `Client ${client}${now.locked ? ", locked" : ""}` }),
+    bar("Available", old.available, now.available), bar("Held", old.held, now.held),
+    el("p", { className: "note", textContent: `Total ${money(now.available + now.held)}, which is always available plus held.` }));
+}
+
+function showPayment() {
+  const rows = rowsOf(scenario), results = replay(rows, sent);
+  [...byId("pay-picks").children].forEach((button, index) => button.setAttribute("aria-pressed", index === scenario));
+  const isOwn = scenario === PAYMENTS.length - 1;
+  byId("own").hidden = !isOwn;
+  byId("pay-next").hidden = isOwn;
+  byId("pay-next").disabled = sent === rows.length;
+  byId("pay-back").disabled = sent <= (isOwn ? 0 : 1);
+  byId("pay-rows").replaceChildren(...rows.map((row, index) => {
+    const button = el("button", { type: "button", onclick: () => { sent = index + 1; showPayment(); } }, row);
+    if (results[index]) button.append(answer(results[index]));
+    const item = el("li", { className: index === sent - 1 ? "cur" : "" }, button);
+    return item;
+  }));
+  if (!results.length) return byId("pay-stage").replaceChildren(el("p", { textContent: "Fill in a row and send it. Start with a deposit." }));
+  const last = results.at(-1), type = rows[sent - 1].split(",")[0];
+  const checks = last.checks.map(({ question, passed, code }) =>
+    el("li", { className: passed ? "" : "no" }, question, el("b", { textContent: passed ? "Yes" : `No, ${code}` })));
+  const left = (NEXT_CHECKS[type] ?? 1) - last.checks.length;
+  if (last.code && left > 0) checks.push(el("li", { className: "skip" }, left > 1 ? "Later checks" : "The last check", el("b", { textContent: "Not needed" })));
+  const because = el("div", { className: "because" },
+    el("p", {}, el("b", { textContent: last.code ? "Refused, nothing changes. " : "Applied. " }), last.why));
+  if (last.decision) because.append(el("p", { className: "note", textContent: DECISIONS[last.decision] }));
+  byId("pay-stage").replaceChildren(el("ol", { className: "checks" }, ...checks), because, balances(results));
+}
+
+byId("pay-picks").append(...PAYMENTS.map(([name], index) =>
+  el("button", { type: "button", textContent: name, onclick: () => { scenario = index; sent = Math.min(1, rowsOf(index).length); showPayment(); } })));
+byId("pay-next").onclick = () => { sent++; showPayment(); };
+byId("pay-back").onclick = () => { sent--; if (scenario === PAYMENTS.length - 1) own.length = sent; showPayment(); };
+byId("own").onsubmit = event => {
+  event.preventDefault();
+  const { type, client, tx, amount } = event.target.elements;
+  const fields = [type.value, client.value, tx.value];
+  if (!["dispute", "resolve", "chargeback"].includes(type.value)) fields.push(amount.value);
+  own = [...own.slice(0, sent), fields.join(",")];
+  sent = own.length;
+  showPayment();
+};
+showPayment();
+
+// ---- Many users at once ----
+
+const GUARDS = {
+  split: ["Accounts in 16 parts", "Each client belongs to one part, and no payment needs two. Parts work side by side and can never wait for each other in a circle."],
+  lock: ["One at a time in each part", "A lock lets one payment check and change the balance before the next one looks at it."],
+  saved: ["Saved before confirmed", "The answer ok is sent only when the row is on disk."],
+  batch: ["One write for many rows", "Rows that arrive during one write to disk share the next. That keeps thousands of connections fast."],
+  repeat: ["A repeated id is refused", "Sending a payment again after a lost connection is safe."],
+  newest: ["Only the newest connection counts", "A late row from an old connection cannot undo what came after it."],
+  replay: ["Balances are rebuilt from the rows", "After a crash the server applies the saved rows again, with the same rules."],
+  pace: ["A fair rate for everyone", "Who sends too fast is read more slowly. No row is lost."],
+  stop: ["Better to stop than to be wrong", "If the disk hangs or the program makes a mistake, the server ends. Its next start uses only saved rows."],
+};
+
+// `rows` are the moving labels. Each frame says where they are: with sender A, B or C, waiting
+// at a part (w1) or inside it (p1), in the queue (q) or on disk (d).
+const MANY = [
+  { name: "Three clients at once", parts: { 1: [1], 2: [2], 3: [3] }, senders: { A: "Client 1", B: "Client 2", C: "Client 3" },
+    rows: { a: "withdrawal 30", b: "deposit 50", c: "withdrawal 20" }, start: { 1: "100", 2: "100", 3: "100" },
+    frames: [
+      { at: { a: "A", b: "B", c: "C" }, text: "Three clients send a row at the same moment, each on its own connection." },
+      { at: { a: "p1", b: "p2", c: "p3" }, on: "split", text: "Each client belongs to a different part of the accounts, so nobody waits." },
+      { at: { a: "q", b: "q", c: "q" }, set: { 1: "70", 2: "150", 3: "80" }, on: "saved", text: "The new balances are calculated in memory. Nobody is told yet, because memory does not survive a crash." },
+      { at: { a: "d", b: "d", c: "d" }, on: "batch", text: "One write to disk saves all three rows." },
+      { at: { a: "d", b: "d", c: "d" }, say: { A: "ok", B: "ok", C: "ok" }, on: "saved", text: "Now each client hears ok. From here on, no crash can take the payment back." },
+    ] },
+  { name: "Two withdrawals, money for one", parts: { 1: [1] }, senders: { A: "Client 1", B: "Client 1, a second connection" },
+    rows: { a: "withdrawal 80", b: "withdrawal 80" }, start: { 1: "100" },
+    frames: [
+      { at: { a: "A", b: "B" }, text: "The account has 100. Two withdrawals of 80 arrive at the same moment, with different ids." },
+      { at: { a: "p1", b: "w1" }, on: "lock", text: "One of them takes the lock first. The other has to wait at the door, and cannot see a balance that is about to change." },
+      { at: { a: "q", b: "p1" }, set: { 1: "20" }, on: "lock", text: "The first is applied. Only now does the second look at the balance, and it finds 20 instead of 100." },
+      { at: { a: "d", b: "d" }, on: "saved", text: "Both rows are saved in the order in which they were decided. A refused row is recorded too, so every answer can be explained later." },
+      { at: { a: "d", b: "d" }, say: { A: "ok", B: "R003" }, text: "One is paid and one is refused. If B comes first, B is paid and A is refused, because its connection is older. Both can never be paid." },
+    ] },
+  { name: "The connection breaks", parts: { 1: [1] }, senders: { A: "Client 1", B: "Client 1, connected again" },
+    rows: { a: "withdrawal 30, id 7", b: "withdrawal 30, id 7" }, start: { 1: "100" },
+    frames: [
+      { at: { a: "A" }, text: "A client asks for 30." },
+      { at: { a: "p1" }, on: "lock", text: "There is enough money, so the server applies the withdrawal." },
+      { at: { a: "d" }, set: { 1: "70" }, say: { A: "connection lost" }, on: "saved", text: "It is saved, but the connection breaks before the answer arrives. The client cannot know whether it was paid." },
+      { at: { a: "d", b: "B" }, set: { 1: "70" }, say: { A: "connection lost" }, text: "So the client connects again and repeats the row with the same id." },
+      { at: { a: "d", b: "p1" }, say: { A: "connection lost" }, on: "repeat", text: "The server has already applied id 7 and refuses to do it again." },
+      { at: { a: "d", b: "d" }, say: { A: "connection lost", B: "R005" }, on: "repeat", text: "R005 means already applied. The client now knows that the money was paid, exactly once." },
+    ] },
+  { name: "An old row arrives late", parts: { 1: [1] }, senders: { A: "Client 1, old connection", B: "Client 1, new connection" },
+    rows: { a: "dispute 1", b: "dispute 1", c: "resolve 1" }, start: { 1: "100" },
+    frames: [
+      { at: { a: "A" }, text: "Client 1 disputes a deposit of 100, but the row gets stuck on the way." },
+      { at: { a: "A", b: "p1" }, set: { 1: "0, held 100" }, text: "The sender gives up on that connection and repeats the dispute on a new one. The money is held." },
+      { at: { a: "A", b: "d", c: "p1" }, set: { 1: "100" }, say: { B: "ok" }, text: "Later the dispute is resolved, and the money is free again." },
+      { at: { a: "p1", b: "d", c: "d" }, say: { B: "ok, ok" }, on: "newest", text: "Now the old row finally arrives. A new dispute after a resolve is allowed, so it would hold the money again, and nobody would release it." },
+      { at: { a: "d", b: "d", c: "d" }, say: { A: "R009", B: "ok, ok" }, on: "newest", text: "The server sees that a newer connection has already sent for this client. It refuses the old row, and the money stays free." },
+    ] },
+  { name: "The server crashes", parts: { 1: [1], 2: [2] }, senders: { A: "Client 1", B: "Client 2" },
+    rows: { a: "withdrawal 30, id 7", b: "deposit 50, id 8", c: "withdrawal 30, id 7", d: "deposit 50, id 8" }, start: { 1: "70", 2: "150" },
+    frames: [
+      { at: { a: "d", b: "q" }, on: "saved", text: "Both accounts had 100. Client 1's row is on disk, client 2's is still waiting. Neither has an answer yet." },
+      { at: { a: "d" }, set: { 1: "gone", 2: "gone" }, down: true, say: { A: "connection lost", B: "connection lost" }, text: "The server crashes. Everything in memory is gone, and only the disk is left." },
+      { at: { a: "d" }, set: { 1: "70", 2: "100" }, say: { A: "connection lost", B: "connection lost" }, on: "replay", text: "It starts again and applies all saved rows. Client 2's deposit is missing, but client 2 was never told ok." },
+      { at: { a: "d", c: "p1", d: "p2" }, on: "repeat", text: "Both clients connect again and repeat the row that got no answer." },
+      { at: { a: "d", c: "d", d: "d" }, set: { 2: "150" }, say: { A: "R005", B: "ok" }, on: "repeat", text: "Client 1 learns that the first attempt counted. Client 2's deposit counts now. Each payment happened exactly once." },
+    ] },
+  { name: "One sender floods the server", parts: { 1: [1], 2: [2] }, senders: { A: "Client 1, sends without pause", B: "Client 2" },
+    rows: { a: "deposit 1", b: "deposit 1", c: "deposit 1", d: "deposit 1", e: "withdrawal 20" }, start: { 1: "0", 2: "100" },
+    frames: [
+      { at: { a: "A", b: "A", c: "A", d: "A", e: "B" }, text: "One client sends rows as fast as it can. Another wants a single withdrawal." },
+      { at: { a: "p1", b: "A", c: "A", d: "A", e: "p2" }, on: "pace", text: "The server reads at most 1,000 rows a second for one client and 20,000 lines for one address. Short bursts are free." },
+      { at: { a: "d", b: "p1", c: "A", d: "A", e: "d" }, set: { 1: "1", 2: "80" }, say: { A: "ok", B: "ok" }, on: "pace", text: "Client 2 is served without waiting for the flood. Client 1's other rows wait on its own connection, not in the server's memory." },
+      { at: { a: "d", b: "d", c: "d", d: "d", e: "d" }, set: { 1: "4", 2: "80" }, say: { A: "ok, ok, ok, ok", B: "ok" }, on: "pace", text: "None of the fast sender's rows is refused or lost. They only take longer." },
+    ] },
+  { name: "The disk hangs", parts: { 1: [1] }, senders: { A: "Client 1" },
+    rows: { a: "withdrawal 30, id 7", b: "withdrawal 30, id 7" }, start: { 1: "70" },
+    frames: [
+      { at: { a: "q" }, stuck: true, on: "saved", text: "The withdrawal of 30 is calculated, but the disk does not answer. The client hears nothing, and certainly not ok." },
+      { at: {}, set: { 1: "gone" }, stuck: true, down: true, say: { A: "connection lost" }, on: "stop", text: "After 30 seconds without any progress the server ends with E008. That is better than letting everyone wait without end." },
+      { at: {}, set: { 1: "100" }, say: { A: "connection lost" }, on: "replay", text: "When the disk works again, a restart restores what was saved. The withdrawal was not, so the account has 100." },
+      { at: { b: "d" }, set: { 1: "70" }, say: { A: "ok" }, on: "saved", text: "The client repeats the row, and it is paid once." },
+    ] },
+];
+
+let story = 0, frame = 0;
+
+function showMany() {
+  const { name, parts, senders, rows, start, frames } = MANY[story];
+  const { at, on, text, say = {}, down = false, stuck = false } = frames[frame];
+  const balance = Object.assign({}, start, ...frames.slice(0, frame + 1).map(f => f.set));
+  const lanes = byId("lanes");
+  const old = Object.fromEntries([...lanes.querySelectorAll(".chip")].map(chip => [chip.dataset.row, chip.getBoundingClientRect()]));
+  const chips = (place, wait) => Object.keys(at).filter(row => at[row] === place).map(row => {
+    const chip = el("span", { className: "chip" + (wait ? " wait" : ""), textContent: rows[row] + (wait ? ", waits" : "") });
+    chip.dataset.row = row;
+    return chip;
+  });
+  const lane = (title, off, ...content) => el("div", { className: "lane" + (off ? " off" : "") }, el("h3", { textContent: title }), ...content);
+  const slot = (...content) => el("div", { className: "slot" }, ...content);
+  lanes.replaceChildren(
+    lane("Senders", false, ...Object.entries(senders).map(([id, label]) => {
+      const box = slot(`${id}: ${label}`, ...chips(id));
+      if (say[id]) box.append(el("span", { className: "said" + (/^ok/.test(say[id]) ? "" : " bad"), textContent: say[id] }));
+      return box;
+    })),
+    lane(down ? "Accounts in memory: server is down" : "Accounts in memory", down, ...Object.entries(parts).map(([part, clients]) => {
+      const inside = chips("p" + part);
+      const box = slot(`Part ${part} of 16${inside.length ? ", locked by one row" : ""}`,
+        ...clients.map(client => el("span", { className: "money", textContent: `client ${client}: ${balance[client]}` })), ...inside, ...chips("w" + part, true));
+      if (inside.length) box.classList.add("busy");
+      return box;
+    })),
+    lane("Waiting to be saved", down, slot(...chips("q"))),
+    lane(stuck ? "Database on disk: no answer" : "Database on disk", stuck, slot("earlier rows", ...chips("d"))));
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    lanes.querySelectorAll(".chip").forEach(chip => {
+      const from = old[chip.dataset.row], to = chip.getBoundingClientRect();
+      if (from) chip.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: "none" }], { duration: 600, easing: "ease-in-out" });
+    });
+  }
+  byId("many-text").textContent = text;
+  byId("many-count").textContent = `${name}, step ${frame + 1} of ${frames.length}`;
+  byId("many-next").disabled = frame === frames.length - 1;
+  byId("many-back").disabled = frame === 0;
+  [...byId("many-picks").children].forEach((button, index) => button.setAttribute("aria-pressed", index === story));
+  [...byId("guards").children].forEach(item => item.classList.toggle("on", item.dataset.guard === on));
+}
+
+byId("guards").append(...Object.entries(GUARDS).map(([key, [title, text]]) => {
+  const item = el("li", {}, el("b", { textContent: title }), text);
+  item.dataset.guard = key;
+  return item;
+}));
+byId("many-picks").append(...MANY.map(({ name }, index) =>
+  // Rows of another scenario must not fly in, so the drawing starts empty.
+  el("button", { type: "button", textContent: name, onclick: () => { story = index; frame = 0; byId("lanes").replaceChildren(); showMany(); } })));
+byId("many-next").onclick = () => { frame++; showMany(); };
+byId("many-back").onclick = () => { frame--; showMany(); };
+showMany();
 </script>
 </body>
 </html>

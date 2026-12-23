@@ -22,7 +22,7 @@ cargo run -- tests/fixtures/disputes.csv
 | `crates/server` | Optional. Takes transactions from thousands of connections at once. |
 | `crates/simulator`, `web` | Optional. The same engine on a [page in the browser](web/README.md). |
 
-`docs/architecture.html` is an interactive diagram of these parts. Download it and open it in a browser.
+`docs/architecture.html` is an interactive page. It plays payments step by step, shows what keeps the balances right when many clients send at once, and explains these parts. Download it and open it in a browser.
 
 `cargo build` and `cargo run` leave the optional parts out, so the main program does not depend on them.
 
