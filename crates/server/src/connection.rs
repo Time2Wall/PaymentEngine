@@ -12,6 +12,9 @@ use wire::RowError;
 
 use crate::{Limits, ledger::Ledger, pace::Sender};
 
+/// Bytes that are read and ignored after the last answer.
+const DISCARD: u64 = 1024 * 1024;
+
 /// Serves one sender until it finishes, breaks the protocol or is told to stop.
 ///
 /// Every row is answered in order with its number and `ok` or a code, so the
@@ -114,8 +117,15 @@ pub async fn serve(
     output.shutdown().await?;
     // Closing with unread input would reset the connection, and the sender could
     // lose answers that are still on their way. Read on for a moment instead.
-    let mut ignored = tokio::io::sink();
-    let rest = tokio::io::copy(&mut input, &mut ignored);
+    let rest = async {
+        let mut some = (&mut input).take(DISCARD);
+        tokio::io::copy(&mut some, &mut tokio::io::sink()).await?;
+        if some.limit() == 0 {
+            // Reading more would only cost time. The sender can still read its answers.
+            std::future::pending::<()>().await;
+        }
+        io::Result::Ok(())
+    };
     timeout(limits.linger, rest).await.ok();
 
     refused.map_or(Ok(()), |_| Err(io::ErrorKind::InvalidData.into()))
